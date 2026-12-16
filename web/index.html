@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube AI explainer</title>
+<meta name="claude:search" content="A test version of a YouTube transcript explainer. Paste a video's transcript, optionally add the video file, and Claude labels who is speaking, splits the video into explained sections, and captures and describes the frames the speaker points at. Works like a study-notes or video summarizer tool with a downloadable report.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e7ecec);--mut:light-dark(#5b626b,#9aa6a8);--rule:light-dark(#dfe3e6,#233033);--teal:light-dark(#0b5d63,#5cc3c9);--soft:light-dark(#eef5f5,#13222500);--card:light-dark(#f7f9f9,#121d20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:26px;margin-bottom:12px}h3{font-size:20px}
+header{background:var(--teal);color:#fff;padding:28px 16px 24px}
+header p{margin:8px 0 0;max-width:68ch;opacity:.92}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+main{padding:24px 0 60px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+input[type=url],input[type=text],textarea{width:100%;font:16px/1.45 Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}
+textarea{min-height:260px;resize:vertical;font-size:14px}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.hint{font-size:13px;color:var(--mut);margin:4px 0 0}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--teal);background:var(--bg);color:var(--teal);cursor:pointer}
+button.go{background:var(--teal);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.drop{border:2px dashed var(--rule);border-radius:10px;padding:14px;text-align:center;color:var(--mut);font-size:14px}
+.drop.on{border-color:var(--teal);color:var(--teal)}
+video{width:100%;border-radius:8px;margin-top:10px;background:#000;max-height:260px}
+.status{margin-top:14px;padding:10px 12px;border-left:4px solid var(--teal);background:var(--card);font-size:14px;display:none}
+.bar{height:6px;background:var(--rule);border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal);width:0;transition:width .3s}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:32px 0 18px;overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mut);background:none}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--teal)}
+.sum{font-size:18px;max-width:75ch}
+.tag{display:inline-block;background:var(--teal);color:#fff;border-radius:99px;padding:2px 12px;font-size:13px;margin-right:8px}
+.sec{border-top:1px solid var(--rule);padding:20px 0;display:grid;grid-template-columns:120px minmax(0,1fr);gap:18px}
+@media(max-width:600px){.sec{grid-template-columns:minmax(0,1fr);gap:6px}}
+.time a,.time span{color:var(--teal);font-weight:600;text-decoration:none;font-size:15px}
+.sec ul{margin:8px 0 0;padding-left:20px}
+figure{margin:14px 0 0}figure img{max-width:100%;border-radius:8px;border:1px solid var(--rule);display:block}
+figcaption{font-size:14px;color:var(--mut);margin-top:6px}
+.line{display:grid;grid-template-columns:64px 150px minmax(0,1fr);gap:10px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:15px}
+@media(max-width:600px){.line{grid-template-columns:52px minmax(0,1fr)}.line .who{grid-column:2}.line .txt{grid-column:1/-1}}
+.line .t{color:var(--mut);font-variant-numeric:tabular-nums}.who{font-weight:600}
+.names{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}.names div{flex:1 1 180px}
+.err{border-left-color:#b3261e}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>YouTube AI explainer — test app</h1>
+<p>Paste a video's transcript, add the video file if you have it, and Claude works out who is speaking, explains the video section by section, and captures the frames the speaker points at.</p>
+</div></header>
+<main class="w">
+<div class="grid">
+<section>
+<label for="url">YouTube link (for clickable timestamps)</label>
+<input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…">
+<label for="title">Video title (optional)</label>
+<input id="title" type="text" placeholder="e.g. How transformers work">
+<label for="tx">Transcript</label>
+<textarea id="tx" placeholder="On YouTube: click …more under the video → Show transcript → select all the lines and copy them here.&#10;&#10;0:00&#10;Hi everyone, today…&#10;0:07&#10;As you can see in this diagram…"></textarea>
+<p class="hint">Any format works: YouTube's copy, "[01:15] Name: text", or plain text without times.</p>
+</section>
+<section>
+<label>Video file (optional, for capturing images)</label>
+<div class="drop" id="drop">Drop a video file here or <button type="button" id="pick" style="min-height:36px">choose a file</button><input id="file" type="file" accept="video/*" hidden></div>
+<p class="hint">The file stays in your browser. Without it you still get the transcript and explanation, just no pictures.</p>
+<video id="vid" controls hidden></video>
+<label for="spk">Number of speakers (blank = let AI decide)</label>
+<input id="spk" type="text" inputmode="numeric" placeholder="e.g. 2">
+<label><input type="checkbox" id="cap" checked> Let AI describe each captured image</label>
+<div class="row">
+<button class="go" id="run">Explain with AI</button>
+<button id="demo">Load a sample transcript</button>
+</div>
+<div class="status" id="st"><span id="msg"></span><div class="bar"><i id="pb"></i></div></div>
+</section>
+</div>
+
+<div id="out" hidden>
+<div class="tabs" role="tablist">
+<button role="tab" aria-selected="true" data-t="ex">AI explanation</button>
+<button role="tab" aria-selected="false" data-t="tr">Transcript with speakers</button>
+</div>
+<div id="ex"></div>
+<div id="tr" hidden>
+<div class="names" id="names"></div>
+<div class="row" style="margin:0 0 14px"><button id="copy">Copy transcript</button><button id="dltx">Download .txt</button><button id="dlhtml">Download report (HTML)</button><span id="cmsg" class="hint"></span></div>
+<div id="lines"></div>
+</div>
+</div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>{t=Math.max(0,Math.floor(t||0));const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return (h?h+':'+String(m).padStart(2,'0'):String(m).padStart(2,'0'))+':'+String(s).padStart(2,'0')};
+const toSec=s=>s.split(':').map(Number).reduce((a,b)=>a*60+b,0);
+let sample=null,downloads=null,videoURL=null,R=null,names={};
+
+const use=n=>window.claude?claude.use(n):Promise.resolve(null);
+use("sample").then(s=>{sample=s;if(!s)status("AI is not available in this view, so the Explain button won't work here.",0,true)});
+use("downloads").then(d=>{downloads=d;if(!d){$('dltx').hidden=true;$('dlhtml').hidden=true}});
+
+function status(m,p,err){const st=$('st');st.style.display='block';st.classList.toggle('err',!!err);$('msg').textContent=m;if(p!=null)$('pb').style.width=Math.round(p*100)+'%'}
+
+// ---------- transcript parsing
+function parse(raw){
+  const TS=/^\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*(.*)$/;
+  const lines=raw.replace(/\r/g,'').split('\n').map(l=>l.trim()).filter(Boolean);
+  const out=[];let pend=null;
+  for(const l of lines){
+    const m=l.match(TS);
+    if(m&&/^\d/.test(l.replace('[',''))){
+      const t=toSec(m[1]);let rest=m[2].trim();
+      if(!rest){pend=t;continue}
+      out.push(split(t,rest));pend=null;
+    }else if(pend!=null){out.push(split(pend,l));pend=null}
+    else if(out.length&&out[out.length-1].t==null){out.push(split(null,l))}
+    else if(out.length&&!/^[^:]{1,30}:\s/.test(l)){out[out.length-1].text+=' '+l}
+    else out.push(split(null,l));
+  }
+  // no times at all: spread evenly at ~2.5 words/sec
+  if(out.every(o=>o.t==null)){let t=0;for(const o of out){o.t=t;t+=Math.max(2,o.text.split(/\s+/).length/2.5)}}
+  else{let last=0;for(const o of out){if(o.t==null)o.t=last;last=o.t}}
+  // "Name: text" counts as a speaker label only if most lines have one ("Last question: …" is just a sentence)
+  const labelled=out.filter(o=>o.spk).length>=out.length*0.6;
+  for(const o of out){if(labelled)o.spk=o.spk||'Speaker 1';else if(o.spk){o.text=o.spk+': '+o.text;o.spk=null}}
+  return out.filter(o=>o.text);
+}
+function split(t,s){const m=s.match(/^([A-Z][\w .'-]{0,28}):\s+(.+)$/);return m?{t,spk:m[1].trim(),text:m[2]}:{t,spk:null,text:s}}
+
+// ---------- AI
+function chunks(lines,limit=24000){const c=[];let cur=[],n=0;lines.forEach((l,i)=>{const s=`#${i} [${Math.round(l.t)}s] ${l.spk?l.spk+': ':''}${l.text}`;if(cur.length&&n+s.length>limit){c.push(cur);cur=[];n=0}cur.push(s);n+=s.length+1});if(cur.length)c.push(cur);return c}
+
+async function overview(title,lines,nspk){
+  let text=lines.map(l=>`[${Math.round(l.t)}s] ${l.spk?l.spk+': ':''}${l.text}`).join('\n');
+  if(text.length>30000)text=text.slice(0,20000)+'\n...\n'+text.slice(-10000);
+  return sample.json(`You analyse YouTube video transcripts. Video title: ${title||'unknown'}
+${nspk?`There are ${nspk} speakers.`:''}
+Transcript:
+${text}
+
+Reply with JSON only:
+{"video_type":"conversation"|"explanation"|"mixed"|"other","summary":"3-5 sentences in simple language","speakers":[{"label":"Speaker 1","who":"best guess, e.g. Host, Interviewer, Guest (Name), Narrator"}]}`,{modelTier:'default'});
+}
+
+async function explain(title,vtype,spkList,chunk){
+  return sample.json(`You turn video transcripts into clear explanations and work out who is speaking.
+Video title: ${title||'unknown'}. Type: ${vtype}. Known speakers: ${spkList}.
+Lines look like "#index [seconds] text". The transcript has NO reliable speaker labels unless shown.
+
+${chunk.join('\n')}
+
+Reply with JSON only:
+{"turns":[{"from":line index where a new speaker starts talking,"speaker":"Speaker N"}],
+ "sections":[{"title":"short title","start":seconds,"end":seconds,"explanation":"2-6 friendly sentences; for conversations say who said what","key_points":["..."],
+   "visual_needed":true only if the speaker refers to something SHOWN on screen (diagram, slide, chart, code, demo, whiteboard),
+   "visual_timestamps":[up to 3 seconds, 1-3 s after the speaker starts pointing; [] if none],"visual_reason":"what is shown, '' if none"}]}
+Every chunk must start with a turn at its first line index. Use the speaker labels from the known list. Use only times inside this transcript. Do not invent content.`,{modelTier:'default'});
+}
+
+// ---------- frames
+function grab(v,t){return new Promise(res=>{
+  const done=()=>{v.removeEventListener('seeked',done);const c=document.createElement('canvas');const sc=Math.min(1,1280/v.videoWidth);c.width=v.videoWidth*sc;c.height=v.videoHeight*sc;c.getContext('2d').drawImage(v,0,0,c.width,c.height);c.toBlob(b=>res({blob:b,url:c.toDataURL('image/jpeg',.82),hash:ahash(c)}),'image/jpeg',.82)};
+  v.addEventListener('seeked',done);v.currentTime=Math.min(Math.max(t,0),Math.max(0,(v.duration||t)-0.5));
+})}
+function ahash(c){const s=document.createElement('canvas');s.width=s.height=8;const x=s.getContext('2d');x.drawImage(c,0,0,8,8);const d=x.getImageData(0,0,8,8).data;const g=[];for(let i=0;i<d.length;i+=4)g.push(d[i]+d[i+1]+d[i+2]);const a=g.reduce((p,q)=>p+q,0)/64;return g.map(v=>v>a?1:0)}
+const dist=(a,b)=>a.reduce((n,v,i)=>n+(v!==b[i]),0);
+
+// ---------- run
+async function run(){
+  if(!sample){status('AI is not available in this view.',0,true);return}
+  const lines=parse($('tx').value);
+  if(lines.length<2){status('Paste a transcript first (or load the sample).',0,true);return}
+  $('run').disabled=true;
+  try{
+    const title=$('title').value.trim(),nspk=parseInt($('spk').value)||0;
+    status('Reading the transcript and identifying speakers…',.05);
+    const ov=await overview(title,lines,nspk);
+    const spk=(ov.speakers||[]).map(s=>s.label).join(', ')||'Speaker 1';
+    const cs=chunks(lines);let sections=[];const turns=[];
+    for(let i=0;i<cs.length;i++){
+      status(`Explaining part ${i+1} of ${cs.length}…`,.1+.5*i/cs.length);
+      try{const r=await explain(title,ov.video_type,spk,cs[i]);sections.push(...(r.sections||[]));turns.push(...(r.turns||[]))}
+      catch(e){status(`Part ${i+1} skipped: ${e.message||e.code}`,null)}
+    }
+    if(!sections.length)throw new Error('AI could not explain any part of this transcript.');
+    // speaker labels: keep labels already in the transcript, else apply AI turns
+    if(lines.every(l=>!l.spk)){turns.sort((a,b)=>a.from-b.from);let k=0,cur=(ov.speakers||[])[0]?.label||'Speaker 1';lines.forEach((l,i)=>{while(k<turns.length&&turns[k].from<=i){cur=turns[k].speaker||cur;k++}l.spk=cur})}
+    sections=sections.filter(s=>s&&s.title).map(s=>({...s,start:+s.start||0,end:+s.end||0,frames:[]})).sort((a,b)=>a.start-b.start);
+    // frames
+    const v=$('vid');
+    if(videoURL&&v.readyState>=1){
+      const want=sections.flatMap(s=>s.visual_needed?(s.visual_timestamps||[]).slice(0,3).map(t=>[s,+t]):[]).slice(0,30);
+      const seen=[];
+      for(let i=0;i<want.length;i++){
+        const [s,t]=want[i];status(`Capturing image ${i+1} of ${want.length}…`,.6+.4*i/Math.max(want.length,1));
+        const f=await grab(v,t);
+        if(seen.some(h=>dist(h,f.hash)<=4))continue;seen.push(f.hash);
+        f.time=t;f.caption='';
+        if($('cap').checked){
+          try{const lim=await sample.limits();if(lim.images){const near=lines.filter(l=>Math.abs(l.t-t)<12).map(l=>l.text).join(' ').slice(0,600);
+            f.caption=(await sample(`This is a frame from a video. Around this moment the speaker says: "${near}". In 1-2 sentences describe what is shown (include key visible text/labels) and how it connects to what is said. Plain text only.`,{images:[f.blob],modelTier:'quick'})).text.trim()}}
+          catch(e){}
+        }
+        s.frames.push(f);
+      }
+    }
+    R={title:title||'Video',url:$('url').value.trim(),ov,sections,lines};
+    names={};for(const s of ov.speakers||[])names[s.label]=s.who&&s.who!==s.label?s.who:s.label;
+    render();status('Done.',1);
+  }catch(e){status('Something went wrong: '+(e.message||e.code||e),null,true)}
+  finally{$('run').disabled=false}
+}
+
+// ---------- render
+const yt=t=>{const u=R.url;if(!/^https:\/\//.test(u))return null;return u+(u.includes('?')?'&':'?')+'t='+Math.floor(t)+'s'};
+const tlink=(t,label)=>{const h=yt(t);return h?`<a href="${esc(h)}" target="_blank" rel="noopener">${esc(label)}</a>`:`<span>${esc(label)}</span>`};
+const nm=s=>names[s]||s;
+function render(){
+  $('out').hidden=false;
+  $('ex').innerHTML=`<h2>${esc(R.title)}</h2><p><span class="tag">${esc(R.ov.video_type||'video')}</span></p><p class="sum">${esc(R.ov.summary||'')}</p>`+
+   R.sections.map(s=>`<div class="sec"><div class="time">${tlink(s.start,fmt(s.start)+' – '+fmt(s.end))}</div><div><h3>${esc(s.title)}</h3><p>${esc(s.explanation)}</p>${(s.key_points||[]).length?'<ul>'+s.key_points.map(k=>`<li>${esc(k)}</li>`).join('')+'</ul>':''}${s.frames.map(f=>`<figure><img src="${f.url}" alt="Frame at ${fmt(f.time)}"><figcaption>${tlink(f.time,'@ '+fmt(f.time))} — ${esc(f.caption||s.visual_reason||'')}</figcaption></figure>`).join('')}${s.visual_needed&&!s.frames.length&&s.visual_reason?`<p class="hint">Visual here: ${esc(s.visual_reason)}${videoURL?'':' (add the video file to capture it)'}</p>`:''}</div></div>`).join('');
+  const spks=[...new Set(R.lines.map(l=>l.spk))];
+  $('names').innerHTML=spks.map((s,i)=>`<div><label for="n${i}">${esc(s)}</label><input type="text" id="n${i}" data-s="${esc(s)}" value="${esc(nm(s))}"></div>`).join('');
+  drawLines();
+}
+function drawLines(){$('lines').innerHTML=R.lines.map(l=>`<div class="line"><span class="t">${tlink(l.t,fmt(l.t))}</span><span class="who">${esc(nm(l.spk))}</span><span class="txt">${esc(l.text)}</span></div>`).join('')}
+const txt=()=>[R.title,R.url,'',...R.lines.map(l=>`[${fmt(l.t)}] ${nm(l.spk)}: ${l.text}`)].join('\n');
+function reportHTML(){
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(R.title)}</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:30px auto;padding:0 16px;line-height:1.55;color:#1f2933}.sec{border:1px solid #e4e7eb;border-radius:10px;padding:14px 18px;margin:16px 0}img{max-width:100%;border-radius:8px}figcaption{font-size:.85rem;color:#52606d}.t{color:#7b8794}</style></head><body><h1>${esc(R.title)}</h1><p><b>${esc(R.ov.video_type||'')}</b> ${R.url?esc(R.url):''}</p><h2>Summary</h2><p>${esc(R.ov.summary||'')}</p><h2>Explanation</h2>`+
+  R.sections.map(s=>`<div class="sec"><h3>${esc(s.title)}</h3><div class="t">${fmt(s.start)} – ${fmt(s.end)}</div><p>${esc(s.explanation)}</p><ul>${(s.key_points||[]).map(k=>`<li>${esc(k)}</li>`).join('')}</ul>${s.frames.map(f=>`<figure><img src="${f.url}"><figcaption>@ ${fmt(f.time)} — ${esc(f.caption||s.visual_reason||'')}</figcaption></figure>`).join('')}</div>`).join('')+
+  `<h2>Transcript</h2>`+R.lines.map(l=>`<div><span class="t">[${fmt(l.t)}]</span> <b>${esc(nm(l.spk))}:</b> ${esc(l.text)}</div>`).join('')+`</body></html>`;
+}
+async function save(filename,data){try{await downloads.save({filename,data});$('cmsg').textContent='Saved '+filename}catch(e){$('cmsg').textContent='Download was cancelled or blocked.'}}
+
+// ---------- video file
+function setFile(f){if(!f||!f.type.startsWith('video'))return;if(videoURL)URL.revokeObjectURL(videoURL);videoURL=URL.createObjectURL(f);const v=$('vid');v.src=videoURL;v.hidden=false;$('drop').firstChild.textContent=f.name+' — '}
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>setFile(e.target.files[0]);
+const d=$('drop');d.ondragover=e=>{e.preventDefault();d.classList.add('on')};d.ondragleave=()=>d.classList.remove('on');d.ondrop=e=>{e.preventDefault();d.classList.remove('on');setFile(e.dataTransfer.files[0])};
+
+// ---------- events
+$('run').onclick=run;
+$('names').oninput=e=>{if(e.target.dataset.s){names[e.target.dataset.s]=e.target.value||e.target.dataset.s;drawLines()}};
+document.querySelector('.tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.t===t);$('ex').hidden=t!=='ex';$('tr').hidden=t!=='tr'};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(txt());$('cmsg').textContent='Copied.'}catch(e){$('cmsg').textContent='Copy was blocked by the browser.'}};
+$('dltx').onclick=()=>save('transcript.txt',txt());
+$('dlhtml').onclick=()=>save('report.html',reportHTML());
+$('demo').onclick=()=>{
+  $('title').value='Sample: interview about how solar panels work';$('url').value='';
+  $('tx').value=`0:00
+Welcome back to the show. Today I'm joined by an energy engineer to talk about solar panels. Thanks for coming.
+0:08
+Thanks for having me. Happy to be here.
+0:11
+So let's start simple. How does a solar panel actually turn sunlight into electricity?
+0:17
+Great question. If you look at this diagram here, you can see the panel is made of layers of silicon.
+0:24
+The top layer has extra electrons and the bottom layer has missing electrons, and where they meet there's an electric field.
+0:32
+When light hits the silicon it knocks electrons loose, and that field pushes them in one direction. That flow is the current.
+0:41
+And why are panels still only around twenty percent efficient?
+0:45
+Part of it is that some light is the wrong colour. As you can see in this chart, red light doesn't have enough energy and blue light has too much, and the extra is lost as heat.
+0:57
+So is there a way around that?
+0:59
+Yes, tandem cells stack two materials, so each one catches a different part of the spectrum. Labs have passed thirty percent with them.
+1:08
+Last question: is it worth putting panels on a house in a cloudy place?
+1:13
+Usually yes. Panels still work in diffuse light, just less, and prices have fallen a lot. Check your roof angle and local rates first.
+1:22
+Great advice. Thanks so much for joining us.`;
+  status('Sample loaded. Press "Explain with AI".',0);
+};
+}
+</script>
+</body>
+</html>
