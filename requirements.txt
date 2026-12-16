@@ -1,0 +1,7 @@
+yt-dlp
+streamlit
+anthropic
+pillow
+faster-whisper
+pyannote.audio      # speaker detection (local backend); needs a free Hugging Face token
+assemblyai          # only needed for the AssemblyAI backend

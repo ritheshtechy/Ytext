@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+work/
+output/
+result/
+cookies.txt
+.env
+.pytest_cache/
