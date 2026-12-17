@@ -341,3 +341,34 @@ def test_gemini_http(monkeypatch):
         assert seen["path"].endswith("gemini-3.0-flash-lite:generateContent") and server._cooldown["gemini-3.0-flash"] > time.time() + 3600
     finally:
         srv.shutdown()
+
+
+def test_usage_report(fake_gemini, monkeypatch):
+    replies, sent = fake_gemini
+    monkeypatch.setattr(server, "usage", server.Usage())
+    server.usage.started -= 3600  # the server has been up for an hour
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello"}
+    meta = {"promptTokenCount": 1200, "candidatesTokenCount": 900, "thoughtsTokenCount": 100}
+    replies["gemini-3.0-flash"] = [dict(_ok("a"), usageMetadata=meta), dict(_ok("b"), usageMetadata=meta),
+                                   server.GeminiQuota(daily=True)]
+    replies["gemini-3.0-flash-lite"] = [dict(_ok("c"), usageMetadata=meta)]
+    for _ in range(3):
+        assert c.post("/api/task", json=body).status_code == 200
+    u = c.get("/api/usage").json()
+    assert u["ai"] == "gemini" and u["site_today"] == 3 and u["site_cap"] == server.AI_PER_DAY
+    flash, lite = u["models"]
+    assert flash["name"] == "gemini-3.0-flash" and flash["requests"] == 2 and flash["tokens_in"] == 2400
+    assert flash["tokens_out"] == 2000 and flash["state"] == "used_up" and flash["limit_seen"] == 2
+    assert abs(flash["available_again"] - u["reset_at"]) < 1  # used up until the daily reset
+    assert lite["state"] == "ok" and lite["requests"] == 1 and lite["limit_seen"] is None
+    # reset is midnight US Pacific, i.e. 13:30 or 12:30 in India
+    india = server.datetime.fromtimestamp(u["reset_at"], server.ZoneInfo("Asia/Kolkata"))
+    assert (india.hour, india.minute) in ((13, 30), (12, 30))
+
+
+def test_usage_needs_access_code(monkeypatch):
+    monkeypatch.setattr(server, "ACCESS_CODE", "study123")
+    c = TestClient(server.app)
+    assert c.get("/api/usage").status_code == 401
+    assert c.get("/api/usage", headers={"X-YText-Code": "study123"}).status_code == 200

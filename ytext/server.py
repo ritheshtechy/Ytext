@@ -10,6 +10,8 @@ import re
 import threading
 import time
 import unicodedata
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from collections import OrderedDict, defaultdict, deque
 from pathlib import Path
 from typing import Literal, Optional
@@ -261,6 +263,67 @@ def gemini_models() -> list[str]:
     return _gemini_models
 
 
+# ------------------------------------------------------------------ usage (shown live in the app)
+# Google doesn't tell apps how much free allowance is left, so YText counts its own requests and tokens per
+# model and day. The day resets at midnight US Pacific time, like Google's daily limits. When a model hits its
+# daily limit, the count at that moment is that model's limit. Counts start again when the server restarts
+# (Render's free server restarts after sleeping); Google AI Studio shows the official totals.
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def next_reset(now: Optional[float] = None) -> float:
+    d = datetime.fromtimestamp(now if now is not None else time.time(), PACIFIC)
+    return (d.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp()
+
+
+class Usage:
+    def __init__(self):
+        self.started = time.time()
+        self.day = datetime.now(PACIFIC).date()
+        self.models: dict = {}
+        self.lock = threading.Lock()
+
+    def _row(self, model: str) -> dict:
+        today = datetime.now(PACIFIC).date()
+        if today != self.day:  # a new day: Google's daily counts start again
+            self.day = today
+            for r in self.models.values():
+                r.update(requests=0, tokens_in=0, tokens_out=0, limited_at=None)
+        return self.models.setdefault(model, {"requests": 0, "tokens_in": 0, "tokens_out": 0, "limited_at": None,
+                                              "limit_seen": None})
+
+    def ok(self, model: str, meta: dict) -> None:
+        with self.lock:
+            r = self._row(model)
+            r["requests"] += 1
+            r["tokens_in"] += int(meta.get("promptTokenCount") or 0)
+            r["tokens_out"] += int(meta.get("candidatesTokenCount") or 0) + int(meta.get("thoughtsTokenCount") or 0)
+
+    def limited(self, model: str, daily: bool) -> None:
+        with self.lock:
+            r = self._row(model)
+            if daily and r["limited_at"] is None:
+                r["limited_at"] = time.time()
+                if r["requests"] and time.time() - self.started > 60:  # counted since the day began: a real limit
+                    r["limit_seen"] = r["requests"]
+
+    def report(self, names: list) -> dict:
+        now = time.time()
+        with self.lock:
+            rows = []
+            for n in names:
+                r = dict(self._row(n))
+                until = _cooldown.get(n, 0)
+                r["name"] = n
+                r["state"] = "ok" if until <= now else ("busy" if until - now <= 120 else "used_up")
+                r["available_again"] = until if until > now else None
+                rows.append(r)
+        return {"models": rows, "counting_since": self.started, "reset_at": next_reset(now), "now": now}
+
+
+usage = Usage()
+
+
 def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
     now = time.time()
     daily_only, data = True, None
@@ -272,9 +335,11 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"maxOutputTokens": max_tokens},
             })
+            usage.ok(model, data.get("usageMetadata") or {})
             break
         except GeminiQuota as q:
-            _cooldown[model] = now + (3 * 3600 if q.daily else 60)
+            _cooldown[model] = next_reset(now) if q.daily else now + 60
+            usage.limited(model, q.daily)
             daily_only = daily_only and q.daily
         except LookupError:
             _cooldown[model] = now + 24 * 3600
@@ -307,6 +372,21 @@ def ask_ai(prompt: str) -> str:
             raise HTTPException(401, "AI isn't set up on this server: add GEMINI_API_KEY (free from Google AI Studio).")
         return ask_gemini(prompt)
     return ask_claude(prompt, max_tokens=32000)
+
+
+@app.get("/api/usage")
+def usage_report(request: Request):
+    guard(request)
+    prov = ai_provider()
+    out = {"ai": prov, "site_today": limiter.day[1] if limiter.day[0] == time.strftime("%Y-%m-%d") else 0,
+           "site_cap": AI_PER_DAY}
+    if prov == "gemini" and os.environ.get("GEMINI_API_KEY"):
+        try:
+            names = gemini_models()
+        except HTTPException:
+            names = sorted(usage.models)
+        out.update(usage.report(names))
+    return out
 
 
 @app.get("/api/health")

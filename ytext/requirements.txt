@@ -3,3 +3,4 @@ uvicorn
 anthropic
 youtube-transcript-api>=1.0
 yt-dlp
+tzdata  # time zones for the daily reset (slim servers have none)

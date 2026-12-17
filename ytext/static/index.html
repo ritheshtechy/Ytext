@@ -46,6 +46,9 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:28px 0;border-bottom:1px solid var(--rule)}
 .steps div{border-top:3px solid var(--teal);padding-top:10px}.steps b{display:block;font-size:17px}.steps span{color:var(--mut);font-size:15px}
 @media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr)}}
+.use{border-top:1px solid var(--rule);margin-top:18px;padding-top:14px}.use h3{font-size:21px;margin-bottom:6px}
+.um{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--rule)}.um b{font-size:15px}.um small{grid-column:1/-1;color:var(--mut);font-size:14px}
+.pill{font:600 13px Inter,sans-serif;border-radius:99px;padding:3px 10px;white-space:nowrap;align-self:start}.pill.ok{background:light-dark(#d9f4e1,#163d26);color:light-dark(#145c2e,#9fe3b5)}.pill.busy{background:light-dark(#fff1c7,#4a3a0c);color:light-dark(#6b4e00,#f5d77a)}.pill.used_up{background:light-dark(#fde2e0,#4a1714);color:light-dark(#8c1d16,#f5a8a2)}
 .set{border:1px solid var(--rule);border-radius:12px;padding:18px;margin:22px 0 0;background:var(--card)}.set h2{font-size:26px;margin-bottom:6px}.set label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .lib{padding:28px 0 60px}.lib h2{font-size:28px;margin-bottom:12px}
 .item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule);flex-wrap:wrap}
@@ -133,11 +136,17 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <div class="set">
 <h2>Settings</h2>
 <p class="hint">Taking and reading transcripts works on its own. AI mode and translation go through your YText server, which keeps the Claude key safe.</p>
-<label for="srv">YText server address</label>
-<input id="srv" type="url" placeholder="https://ytext-xxxx.onrender.com" autocomplete="off">
+<div id="srvBox"><label for="srv">YText server address</label>
+<input id="srv" type="url" placeholder="https://ytext-xxxx.onrender.com" autocomplete="off"></div>
 <label for="acode">Access code (if your server has one)</label>
 <input id="acode" type="text" autocomplete="off">
 <div class="row"><button class="p" id="setSave">Save</button><button id="setClose">Close</button><span class="hint" id="setMsg"></span></div>
+<div class="use">
+<h3>AI usage today</h3>
+<div id="useTop" class="hint">Loading…</div>
+<div id="useRows"></div>
+<p class="hint">Google doesn't tell apps how much free allowance is left, so YText counts its own requests. A model's daily limit appears here once it is reached. Counting starts again when the free server wakes up after sleeping. Google's official numbers: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> → Usage.</p>
+</div>
 </div>
 </div>
 <div class="w">
@@ -633,11 +642,46 @@ $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>s
 $('pdfBtn').onclick=pdf;
 renderLib();
 
+// ---------------------------------------------------------------- AI usage (live, in Settings)
+let useTimer=null,useTick=null,useData=null;
+const ago=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m`:`${s}s`};
+const nice=n=>n.replace(/^gemini-/,'Gemini ').replace(/-flash-lite/,' Flash-Lite').replace(/-flash/,' Flash').replace(/-preview.*/,' (preview)').replace(/-(\d{3,})$/,'');
+const fmtN=n=>Number(n||0).toLocaleString();
+async function loadUsage(){
+  if($('settings').hidden){stopUsage();return}
+  try{
+    const base=mode==='app'?(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,''):'.';
+    if(!base){$('useTop').textContent='Add your server address above to see AI usage.';$('useRows').textContent='';return}
+    const h={};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
+    const r=await fetch(base+'/api/usage',{headers:h});const j=await r.json();
+    if(!r.ok)throw new Error(j.detail==='access_code'?'Enter the access code above to see usage.':(j.detail||'Server error'));
+    useData={...j,got:Date.now()};drawUsage();
+  }catch(e){$('useTop').textContent=e.message.includes('fetch')?'Couldn\'t reach the server (it may be waking up: try again in a minute).':e.message;$('useRows').textContent=''}
+}
+function drawUsage(){
+  if($('settings').hidden){stopUsage();return}
+  const j=useData;if(!j)return;const skew=(Date.now()-j.got)/1000,now=j.now+skew;
+  const top=$('useTop');top.textContent='';
+  if(j.ai!=='gemini'){top.textContent=`This server uses Claude (paid per use), so there are no free daily limits. YText's own cap today: ${fmtN(j.site_today)} of ${fmtN(j.site_cap)} AI requests.`;$('useRows').textContent='';return}
+  const reset=new Date(j.reset_at*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  top.append(`Free limits reset in ${ago(j.reset_at-now)} (at ${reset} your time). YText today: ${fmtN(j.site_today)} of ${fmtN(j.site_cap)} AI requests. Counting since ${ago(now-j.counting_since)} ago.`);
+  const box=$('useRows');box.textContent='';
+  (j.models||[]).forEach((m,i)=>{
+    const row=el('div','um');row.append(el('b',null,nice(m.name)+(i===0?' · used first':'')));
+    const st=m.available_again&&m.available_again>now?m.state:'ok';
+    row.append(el('span','pill '+st,st==='ok'?'Available':st==='busy'?`Busy · ${ago(m.available_again-now)}`:`Used up · back in ${ago(m.available_again-now)}`));
+    row.append(el('small',null,`${fmtN(m.requests)} request${m.requests===1?'':'s'} today · ${fmtN(m.tokens_in+m.tokens_out)} tokens (${fmtN(m.tokens_in)} in, ${fmtN(m.tokens_out)} out) · daily limit: ${m.limit_seen?fmtN(m.limit_seen)+' requests (reached today)':'not reached yet'}`));
+    box.append(row)});
+  if(!(j.models||[]).length)box.append(el('p','hint','No Gemini models found for this key yet.'));
+}
+function startUsage(){stopUsage();loadUsage();useTimer=setInterval(loadUsage,10000);useTick=setInterval(drawUsage,1000)}
+function stopUsage(){clearInterval(useTimer);clearInterval(useTick);useTimer=useTick=null}
+
 // ---------------------------------------------------------------- Android app
 const P=()=>window.Capacitor&&Capacitor.Plugins||{};
-function openSettings(msg){showStart();$('settings').hidden=false;$('srv').value=store.get('ytext:server')||window.YTEXT_SERVER||'';$('acode').value=store.get('ytext:code')||'';$('setMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'});if(msg)$('srv').focus()}
+function openSettings(msg){showStart();$('settings').hidden=false;$('srvBox').hidden=mode!=='app';startUsage();$('srv').value=store.get('ytext:server')||window.YTEXT_SERVER||'';$('acode').value=store.get('ytext:code')||'';$('setMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'});if(msg)$('srv').focus()}
 $('setBtn').onclick=()=>openSettings('');
-$('setClose').onclick=()=>{$('settings').hidden=true};
+$('setClose').onclick=()=>{$('settings').hidden=true;stopUsage()};
 $('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!/^https?:\/\//.test(v))v='https://'+v;
   if(v&&!/^https:\/\//.test(v)&&!/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)/.test(v)){$('setMsg').textContent='Use an https:// address (or a home-network address).';return}
   store.set('ytext:server',v);const c=$('acode').value.trim();if(c)store.set('ytext:code',c);else store.del('ytext:code');$('setMsg').textContent='Saved.';setTimeout(()=>{$('settings').hidden=true},700)};
@@ -661,7 +705,7 @@ function setupApp(){
 // which version is this? the Android app fetches on the phone; the full app has a server; the online preview uses Claude in the page
 (async()=>{
   if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()){mode='app';setupApp();return}
-  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
+  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';$('setBtn').hidden=false;if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
   mode='preview';$('previewBox').hidden=false;
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);
   use('sample').then(s=>{sample=s});use('downloads').then(d=>{downloads=d});
