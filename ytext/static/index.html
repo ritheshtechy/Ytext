@@ -250,7 +250,7 @@ async function api(path,body){
   const h={'Content-Type':'application/json'};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
   let url=path;
   if(mode==='app'){const srv=(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,'');if(!srv){openSettings('Add your YText server address to use AI mode and translation.');throw new Error('AI mode needs your YText server address (Settings).')}url=srv+'/'+path}
-  let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?'Couldn\'t reach your YText server. Check the address in Settings and your internet connection.':'Couldn\'t reach the YText server.')}
+  let r;try{r=await (mode==='app'?YT.net:fetch)(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?`Couldn't reach your YText server. Check the address in Settings and your internet connection. (${e.message||e})`:'Couldn\'t reach the YText server.')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
   if(!r.ok){const err=new Error(j.detail||('Server error '+r.status));err.status=r.status;throw err}
@@ -653,10 +653,10 @@ async function loadUsage(){
     const base=mode==='app'?(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,''):'.';
     if(!base){$('useTop').textContent='Add your server address above to see AI usage.';$('useRows').textContent='';return}
     const h={};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
-    const r=await fetch(base+'/api/usage',{headers:h});const j=await r.json();
+    const r=await (mode==='app'?YT.net:fetch)(base+'/api/usage',{headers:h});const j=await r.json();
     if(!r.ok)throw new Error(j.detail==='access_code'?'Enter the access code above to see usage.':(j.detail||'Server error'));
     useData={...j,got:Date.now()};drawUsage();
-  }catch(e){$('useTop').textContent=e.message.includes('fetch')?'Couldn\'t reach the server (it may be waking up: try again in a minute).':e.message;$('useRows').textContent=''}
+  }catch(e){$('useTop').textContent=/fetch|Network/i.test(e.message)?`Couldn't reach the server (it may be waking up: try again in a minute). (${e.message})`:e.message;$('useRows').textContent=''}
 }
 function drawUsage(){
   if($('settings').hidden){stopUsage();return}

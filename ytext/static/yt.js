@@ -9,6 +9,34 @@
 
   class YTError extends Error {}
 
+  /* In the Android app: send requests through Android's own HTTP stack (Capacitor's CapacitorHttp plugin),
+     called directly. It isn't bound by web-page rules, and it avoids the web view's internal proxy route,
+     which turns any problem into a bare "network error". Returns a fetch-like response. */
+  const nativeHttp = () => root.Capacitor && root.Capacitor.Plugins && root.Capacitor.Plugins.CapacitorHttp;
+  async function nativeFetch(url, opt = {}) {
+    const H = nativeHttp();
+    const headers = { ...(opt.headers || {}) };
+    let data;
+    if (opt.body != null) {
+      try { data = JSON.parse(opt.body); headers["Content-Type"] = headers["Content-Type"] || "application/json"; }
+      catch (e) { data = opt.body; }
+    }
+    let r;
+    try {
+      r = await H.request({ url, method: opt.method || "GET", headers, data, responseType: "text",
+        connectTimeout: 20000, readTimeout: 120000 });
+    } catch (e) {
+      const err = new TypeError("Network request failed: " + ((e && (e.message || e.code)) || e));
+      err.native = true;
+      throw err;
+    }
+    const body = typeof r.data === "string" ? r.data : JSON.stringify(r.data);
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: r.headers || {},
+      text: async () => body, json: async () => JSON.parse(body) };
+  }
+  const defaultFetch = () => (nativeHttp() ? nativeFetch : root.fetch.bind(root));
+  const BROWSER_UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
   function videoId(u) {
     u = (u || "").trim();
     if (/^[\w-]{11}$/.test(u)) return u;
@@ -69,12 +97,13 @@
     const id = videoId(url);
     if (!id) throw new YTError("That doesn't look like a YouTube link.");
     const headers = { "Accept-Language": "en-US" };
+    if (nativeHttp()) headers["User-Agent"] = BROWSER_UA; // Android's default "Dalvik" agent can get a different page
     const get = async (u) => {
       let r;
       try {
         r = await f(u, { headers });
       } catch (e) {
-        throw new YTError("Couldn't reach YouTube. Check your internet connection.");
+        throw new YTError("Couldn't reach YouTube. Check your internet connection. (" + (e && e.message || e) + ")");
       }
       if (r.status === 429) throw new YTError(BLOCKED);
       if (!r.ok) throw new YTError(`YouTube answered with an error (${r.status}). Try again in a moment.`);
@@ -99,7 +128,7 @@
       });
       data = await r.json();
     } catch (e) {
-      throw new YTError("Couldn't reach YouTube. Check your internet connection.");
+      throw new YTError("Couldn't reach YouTube. Check your internet connection. (" + (e && e.message || e) + ")");
     }
 
     const ps = data.playabilityStatus || {};
@@ -138,7 +167,7 @@
   }
 
   async function fetchTranscript(url, opts = {}) {
-    const { id, data, get, items } = await player(url, opts.fetch || root.fetch.bind(root));
+    const { id, data, get, items } = await player(url, opts.fetch || defaultFetch());
     const pick = chooseTrack(items, opts.lang);
     const lines = parseCaptions(await get(pick.url));
     if (!lines.length) throw new YTError("The captions for this video came back empty. Try again in a moment.");
@@ -157,7 +186,7 @@
 
   /** YouTube's own free auto-translation of the same caption track into another language. */
   async function translateTranscript(url, track, toName, opts = {}) {
-    const { get, items, langs } = await player(url, opts.fetch || root.fetch.bind(root));
+    const { get, items, langs } = await player(url, opts.fetch || defaultFetch());
     const src = (track && items.find((t) => t.code === track.code && t.gen === track.gen)) || chooseTrack(items);
     const code = matchLanguage(toName, langs);
     if (!src.translatable || !code) throw new YTError(`YouTube can't translate this video's captions into ${toName}.`);
@@ -166,6 +195,7 @@
     return { lines, language: code };
   }
 
-  root.YT = { fetchTranscript, translateTranscript, matchLanguage, videoId, parseCaptions, chooseTrack, YTError };
+  root.YT = { fetchTranscript, translateTranscript, matchLanguage, videoId, parseCaptions, chooseTrack, YTError,
+    nativeFetch, net: (url, opt) => defaultFetch()(url, opt) };
   if (typeof module !== "undefined") module.exports = root.YT;
 })(typeof window !== "undefined" ? window : globalThis);
