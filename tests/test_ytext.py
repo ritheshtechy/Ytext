@@ -287,7 +287,7 @@ def test_gemini_switches_model_when_free_allowance_runs_out(fake_gemini):
     assert c.post("/api/task", json=body).json()["text"] == "lite again"
     assert sent == ["gemini-3.0-flash", "gemini-3.0-flash-lite", "gemini-3.0-flash-lite"]
     r = c.post("/api/task", json=body)  # Lite now busy for a minute, Flash out for the day
-    assert r.status_code == 429 and "in a minute" in r.json()["detail"]
+    assert r.status_code == 503 and r.json()["detail"] == "busy"
     server._cooldown.clear()
     replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=True)]
     replies["gemini-3.0-flash-lite"] = [server.GeminiQuota(daily=True)]
@@ -318,6 +318,9 @@ def test_gemini_http(monkeypatch):
             text = seen["body"]["contents"][0]["parts"][0]["text"]
             if text == "bad key":
                 return self._send(400, {"error": {"message": "API key not valid. Please pass a valid API key."}})
+            if text == "overloaded" and "lite" not in self.path:
+                return self._send(503, {"error": {"code": 503, "message": "This model is currently experiencing high demand.",
+                                                  "status": "UNAVAILABLE"}})
             if text == "quota" and "lite" not in self.path:
                 return self._send(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
                     {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}})
@@ -337,6 +340,8 @@ def test_gemini_http(monkeypatch):
         with pytest.raises(server.HTTPException) as e:
             server.ask_gemini("bad key")
         assert e.value.status_code == 401
+        assert server.ask_gemini("overloaded") == "clean"  # Flash answered 503 "high demand": served by Flash-Lite
+        server._cooldown.clear()
         assert server.ask_gemini("quota") == "clean"  # Flash answered 429 per-day: served by Flash-Lite
         assert seen["path"].endswith("gemini-3.0-flash-lite:generateContent") and server._cooldown["gemini-3.0-flash"] > time.time() + 3600
     finally:
@@ -372,3 +377,20 @@ def test_usage_needs_access_code(monkeypatch):
     c = TestClient(server.app)
     assert c.get("/api/usage").status_code == 401
     assert c.get("/api/usage", headers={"X-YText-Code": "study123"}).status_code == 200
+
+
+def test_gemini_overloaded_switches_model(fake_gemini):
+    replies, sent = fake_gemini
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello"}
+    # "high demand" (503) on the first model: the next model answers, no error reaches the app
+    replies["gemini-3.0-flash"] = [server.GeminiBusy()]
+    replies["gemini-3.0-flash-lite"] = [_ok("from lite")]
+    assert c.post("/api/task", json=body).json()["text"] == "from lite"
+    assert server._cooldown["gemini-3.0-flash"] - time.time() < 30  # a short rest, not the whole day
+    # everything busy: 503 "busy", which the app answers by waiting and retrying quietly
+    server._cooldown.clear()
+    replies["gemini-3.0-flash"] = [server.GeminiBusy()]
+    replies["gemini-3.0-flash-lite"] = [server.GeminiBusy()]
+    r = c.post("/api/task", json=body)
+    assert r.status_code == 503 and r.json()["detail"] == "busy"

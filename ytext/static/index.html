@@ -253,14 +253,14 @@ async function api(path,body){
   let r;try{r=await (mode==='app'?YT.net:fetch)(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?`Couldn't reach your YText server. Check the address in Settings and your internet connection. (${e.message||e})`:'Couldn\'t reach the YText server.')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
-  if(!r.ok){const err=new Error(j.detail||('Server error '+r.status));err.status=r.status;throw err}
+  if(!r.ok){const err=new Error(r.status===503&&j.detail==='busy'?'The AI is very busy right now. Your progress is saved: tap again in a few minutes.':(j.detail||('Server error '+r.status)));err.status=r.status;throw err}
   return j;
 }
 async function ai(task,params){
   if(mode==='server'||mode==='app')return (await api('api/task',{task,...params})).text;
   if(!sample)throw new Error('AI is not available in this view.');
   try{return (await sample(PROMPTS[task](params),{modelTier:'default'})).text}
-  catch(e){throw new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'))}
+  catch(e){const err=new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'));err.status=e.code==='rate_limited'?503:400;throw err}
 }
 function askCode(wrong){if(mode==='app'){openSettings(wrong?'That access code didn\'t work.':'Your server needs an access code.');return}$('codeBox').hidden=false;$('code').value='';$('codeMsg').textContent=wrong?'That code didn\'t work. Try again.':'Enter the access code you were given.';showStart();$('code').focus()}
 // Runs AI jobs (3 at a time) and shows a live percentage. A running job's share grows with time towards
@@ -276,8 +276,15 @@ async function progressPool(items,fn,label,size){
     return out}
   finally{clearInterval(timer)}
 }
-// retry once on network or server hiccups; limits (429) and bad requests are reported straight away
-async function retry(fn){try{return await fn()}catch(e){if(e.status&&e.status<500)throw e;await new Promise(r=>setTimeout(r,1500));return fn()}}
+// When the AI is busy, the server is waking up or the connection drops, wait and try again quietly (about four
+// minutes in all) while the progress keeps showing. A daily limit (429) or a bad request is reported at once.
+const WAITS=[2,4,6,10,15,20,25,30,30,30,30,30];
+async function retry(fn){
+  for(let i=0;;i++){
+    try{return await fn()}
+    catch(e){if((e.status&&e.status<500)||i>=WAITS.length)throw e;await new Promise(r=>setTimeout(r,WAITS[i]*1000))}
+  }
+}
 
 // raw transcript -> clean article
 function chunkText(lines,limit){const c=[];let cur='';for(const l of lines){if(cur.length+l.length>limit&&cur){c.push(cur);cur=''}cur+=(cur?' ':'')+l}if(cur)c.push(cur);return c}

@@ -178,11 +178,13 @@ def ask_claude(prompt: str, system: str = "", max_tokens: int = 32000) -> str:
     except anthropic.AuthenticationError:
         raise HTTPException(401, "Claude rejected the API key. Set ANTHROPIC_API_KEY and restart YText.")
     except anthropic.RateLimitError:
-        raise HTTPException(429, "Claude is busy (rate limit). Wait a minute and try again.")
+        raise HTTPException(503, "busy")  # the app waits and retries quietly
     except anthropic.APIStatusError as e:
+        if e.status_code >= 500:  # 529 overloaded, 5xx: temporary
+            raise HTTPException(503, "busy")
         raise HTTPException(502, f"Claude error {e.status_code}: {e.message}")
     except anthropic.APIConnectionError:
-        raise HTTPException(502, "Couldn't reach Claude. Check your internet connection.")
+        raise HTTPException(503, "busy")
     except TypeError as e:  # no credentials at all
         raise HTTPException(401, f"No Claude credentials found. Set ANTHROPIC_API_KEY and restart YText. ({e})")
     if msg.stop_reason == "refusal":
@@ -205,6 +207,10 @@ class GeminiQuota(Exception):
         self.daily = daily
 
 
+class GeminiBusy(Exception):
+    """Google is overloaded right now (503/500/504) or didn't answer: another model may be free."""
+
+
 def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
     import json
     import urllib.error
@@ -225,9 +231,11 @@ def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
             raise HTTPException(401, "Google rejected the Gemini key. Check GEMINI_API_KEY on the server.")
         if e.code == 404:
             raise LookupError(detail[:200])  # model not available to this key: try the next one
+        if e.code in (500, 502, 503, 504):
+            raise GeminiBusy()
         raise HTTPException(502, f"Gemini error {e.code}: {detail[:300]}")
-    except (urllib.error.URLError, TimeoutError):
-        raise HTTPException(502, "Couldn't reach Gemini. Try again in a moment.")
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        raise GeminiBusy()
 
 
 def _version(name: str) -> tuple:
@@ -343,11 +351,14 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
             daily_only = daily_only and q.daily
         except LookupError:
             _cooldown[model] = now + 24 * 3600
+        except GeminiBusy:
+            _cooldown[model] = now + 20  # overloaded: give it a short rest and try the next model
+            daily_only = False
     if data is None:
         if daily_only:
             raise HTTPException(429, "Today's free AI allowance is used up. Your progress is saved: "
                                      "try again tomorrow (it resets every day).")
-        raise HTTPException(429, "The free AI is busy right now. Your progress is saved: try again in a minute.")
+        raise HTTPException(503, "busy")
     cand = (data.get("candidates") or [{}])[0]
     if not cand.get("content") and (cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST")
                                     or data.get("promptFeedback", {}).get("blockReason")):
