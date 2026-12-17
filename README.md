@@ -107,7 +107,7 @@ The tests run offline: YouTube and Claude are replaced with stand-ins.
 
 ## Project layout
 - `ytext/`: the YText app (`server.py` API, `transcript.py` caption fetching, `static/index.html` the app itself,
-  `static/yt.js` the transcript fetcher used by the Android app).
+  `static/yt.js` the transcript fetcher used by the Android app, `static/vendor/jspdf` for PDFs).
 - `app/`: the Android app (Capacitor project).
 - `app.py`, `cli.py` and the other top-level modules: the earlier speaker-transcript and video-frame tool
   (`streamlit run app.py`), described below.

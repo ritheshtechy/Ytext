@@ -15,7 +15,7 @@
 @font-face{font-family:"Libre Caslon Text";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/libre-caslon-text-latin-700-normal.woff2) format("woff2")}
 @font-face{font-family:"Libre Caslon Text";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/libre-caslon-text-latin-400-italic.woff2) format("woff2")}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mut:light-dark(#5b636b,#97a5a7);--rule:light-dark(#dde2e5,#223033);--teal:light-dark(#0b5d63,#4fb8bf);--tealbg:#0b5d63;--card:light-dark(#f5f8f8,#122023);--fs:19px;
---h1:light-dark(#ffe27a,#7a6410);--h2:light-dark(#b6efc6,#1f6a3a);--h3:light-dark(#ffc4d8,#7a2546)}
+--h1:light-dark(#ffe873,#6b5a12);--h2:light-dark(#bdf0c6,#1f5a35);--h3:light-dark(#ffcce0,#6e2646);--h4:light-dark(#c4e3ff,#1d4a70)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -79,30 +79,27 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 #article p{margin:0 0 1em}
 #article[contenteditable=true]{background:var(--card);border-radius:8px;padding:6px 14px;box-shadow:0 0 0 2px var(--teal)}
 mark{color:inherit;border-radius:3px;padding:0 1px;cursor:pointer;background:var(--h1)}
-mark.c2{background:var(--h2)}mark.c3{background:var(--h3)}
+mark.c2{background:var(--h2)}mark.c3{background:var(--h3)}mark.c4{background:var(--h4)}
 mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--teal);vertical-align:super;margin-left:3px}
 .notes h3{font-size:22px;margin-bottom:6px}
 .notes{position:sticky;top:90px;align-self:start;max-height:calc(100vh - 110px);overflow:auto}
 @media(max-width:1000px){.notes{position:static;max-height:none;border-top:1px solid var(--rule);padding-top:18px}}
 .nc{border-left:4px solid var(--h1);padding:8px 10px;margin:10px 0;background:var(--card);border-radius:0 8px 8px 0;cursor:pointer;font-size:14px}
-.nc.c2{border-color:var(--h2)}.nc.c3{border-color:var(--h3)}
+.nc.c2{border-color:var(--h2)}.nc.c3{border-color:var(--h3)}.nc.c4{border-color:var(--h4)}
 .nc q{display:block;font-family:"Libre Caslon Text",serif;font-size:15px}.nc p{margin:6px 0 0;color:var(--mut)}
 .hint{font-size:14px;color:var(--mut)}
 .float{position:fixed;z-index:50;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px;display:none;gap:6px;align-items:center;box-shadow:0 6px 24px #0004}
-.float button{min-height:40px;border:0;background:transparent;color:var(--bg);padding:0 10px}
+.float button{min-height:40px;border:0;background:transparent;color:var(--bg);padding:0 10px;white-space:nowrap}
 .dot{width:40px;height:40px;border-radius:50%!important;padding:0!important;border:2px solid transparent!important}
-.dot.c1{background:#ffe27a!important}.dot.c2{background:#b6efc6!important}.dot.c3{background:#ffc4d8!important}
+.dot.c1{background:#ffe873!important}.dot.c2{background:#bdf0c6!important}.dot.c3{background:#ffcce0!important}.dot.c4{background:#c4e3ff!important}
+.float .lbl{font:600 14px Inter,sans-serif;padding:0 4px 0 6px}
+.float.dock{left:50%!important;top:auto!important;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 10px;gap:8px}
+.float.dock .dot{width:44px;height:44px}
 .dot[aria-pressed=true]{border-color:var(--teal)!important}
 #pop{position:fixed;z-index:60;width:min(340px,calc(100vw - 24px));background:var(--bg);border:1px solid var(--rule);border-radius:12px;padding:12px;box-shadow:0 10px 32px #0005;display:none}
 #pop textarea{min-height:96px;font-size:16px;resize:vertical}
 #pop q{display:block;font:15px/1.4 "Libre Caslon Text",serif;margin-bottom:8px;max-height:4.2em;overflow:hidden}
 #pop .row{justify-content:space-between}
-.pdf{width:720px;background:#fff;color:#111;font:15px/1.65 Georgia,"Libre Caslon Text",serif;padding:0 4px}
-.pdf h1{font-size:26px;margin:0 0 4px}.pdf .src{font:12px Inter,sans-serif;color:#555;margin-bottom:18px;word-break:break-all}
-.pdf h2{font-size:19px;margin:18px 0 8px}.pdf p{margin:0 0 10px}
-.pdf mark{background:#ffe27a;color:#111}.pdf mark.c2{background:#b6efc6}.pdf mark.c3{background:#ffc4d8}.pdf mark::after{content:none}
-.pdf sup{font:600 10px Inter,sans-serif;color:#0b5d63}
-.pdf .nl{border-left:3px solid #0b5d63;padding:4px 10px;margin:0 0 10px}.pdf .nl q{display:block;font-style:italic}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 @media(max-width:600px){.seg button{min-width:0}.tools{gap:8px;position:static}.hero{padding:26px 0 32px}}
@@ -180,19 +177,21 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 </div></section>
 
 <div class="float" id="float" role="toolbar" aria-label="Highlight">
-<button class="dot c1" data-c="1" aria-label="Yellow highlight"></button>
-<button class="dot c2" data-c="2" aria-label="Green highlight"></button>
-<button class="dot c3" data-c="3" aria-label="Pink highlight"></button>
+<span class="lbl" aria-hidden="true">Mark</span>
+<button class="dot c1" data-c="1" aria-label="Yellow marker"></button>
+<button class="dot c2" data-c="2" aria-label="Green marker"></button>
+<button class="dot c4" data-c="4" aria-label="Blue marker"></button>
+<button class="dot c3" data-c="3" aria-label="Pink marker"></button>
 <button id="fNote">+ Note</button>
 </div>
 <div id="pop" role="dialog" aria-label="Note">
 <q id="popQ"></q>
 <textarea id="popTx" placeholder="Write a note…" aria-label="Note text"></textarea>
-<div class="row"><span><button class="dot c1" data-pc="1" aria-label="Yellow"></button> <button class="dot c2" data-pc="2" aria-label="Green"></button> <button class="dot c3" data-pc="3" aria-label="Pink"></button></span>
+<div class="row"><span><button class="dot c1" data-pc="1" aria-label="Yellow"></button> <button class="dot c2" data-pc="2" aria-label="Green"></button> <button class="dot c4" data-pc="4" aria-label="Blue"></button> <button class="dot c3" data-pc="3" aria-label="Pink"></button></span>
 <span><button id="popDel">Remove</button> <button id="popOk" class="p">Done</button></span></div>
 </div>
 
-<script src="vendor/html2pdf.bundle.min.js" defer></script>
+<script src="vendor/jspdf.umd.min.js" defer></script>
 <script src="yt.js"></script>
 <script>
 {
@@ -245,7 +244,7 @@ async function api(path,body){
   let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?'Couldn\'t reach your YText server. Check the address in Settings and your internet connection.':'Couldn\'t reach the YText server.')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
-  if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
+  if(!r.ok){const err=new Error(j.detail||('Server error '+r.status));err.status=r.status;throw err}
   return j;
 }
 async function ai(task,params){
@@ -255,9 +254,21 @@ async function ai(task,params){
   catch(e){throw new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'))}
 }
 function askCode(wrong){if(mode==='app'){openSettings(wrong?'That access code didn\'t work.':'Your server needs an access code.');return}$('codeBox').hidden=false;$('code').value='';$('codeMsg').textContent=wrong?'That code didn\'t work. Try again.':'Enter the access code you were given.';showStart();$('code').focus()}
-async function pool(items,fn,n,onDone){const out=new Array(items.length);let i=0,done=0;
-  await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k);done++;onDone&&onDone(done,items.length,out)}}));return out}
-async function retry(fn){try{return await fn()}catch(e){await new Promise(r=>setTimeout(r,1500));return fn()}}
+// Runs AI jobs (3 at a time) and shows a live percentage. A running job's share grows with time towards
+// its expected duration (capped at 95%), so the number keeps moving while the AI writes; finished jobs count fully.
+async function progressPool(items,fn,label,size){
+  const total=items.length,exp=items.map(x=>6000+size(x)/0.35),start=new Array(total).fill(0),done=new Array(total).fill(false),t0=Date.now();
+  const tick=()=>{const now=Date.now();let s=0;for(let k=0;k<total;k++)s+=done[k]?1:start[k]?Math.min(.95,(now-start[k])/exp[k]):0;
+    const pct=Math.max(1,Math.min(99,Math.floor(100*s/total)));
+    status(`${label}… ${pct}%`+(now-t0>25000&&!done.some(Boolean)&&mode!=='preview'?' · the first request after a break can take about a minute':''),pct/100)};
+  const timer=setInterval(tick,400);tick();
+  try{const out=new Array(total);let i=0;
+    await Promise.all(Array.from({length:Math.min(3,total)},async()=>{while(i<total){const k=i++;start[k]=Date.now();out[k]=await fn(items[k],k);done[k]=true}}));
+    return out}
+  finally{clearInterval(timer)}
+}
+// retry once on network or server hiccups; limits (429) and bad requests are reported straight away
+async function retry(fn){try{return await fn()}catch(e){if(e.status&&e.status<500)throw e;await new Promise(r=>setTimeout(r,1500));return fn()}}
 
 // raw transcript -> clean article
 function chunkText(lines,limit){const c=[];let cur='';for(const l of lines){if(cur.length+l.length>limit&&cur){c.push(cur);cur=''}cur+=(cur?' ':'')+l}if(cur)c.push(cur);return c}
@@ -284,8 +295,13 @@ function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&
 
 async function makeAI(){
   const parts=chunkText(doc.lines.map(l=>l.text),9000);
-  status(`AI mode: writing readable text… (0 of ${parts.length})`,.02);
-  const res=await pool(parts,(txt,i)=>retry(()=>ai('readable',{title:doc.title,part:i+1,parts:parts.length,text:txt})).catch(e=>'## (Not converted)\n\n'+txt),3,(d,n)=>status(`AI mode: writing readable text… (${d} of ${n})`,.05+.95*d/n));
+  doc.aiParts=doc.aiParts||{};let firstErr=null;  // finished parts are saved, so a stopped run continues later
+  const res=await progressPool(parts,async(txt,i)=>{const h=hash(txt);if(doc.aiParts[h])return doc.aiParts[h];
+    try{const r=await retry(()=>ai('readable',{title:doc.title,part:i+1,parts:parts.length,text:txt}));doc.aiParts[h]=r;saveDoc();return r}
+    catch(e){firstErr=firstErr||e;return null}},'AI mode: writing readable text',x=>x.length);
+  const ok=res.filter(r=>r!=null).length;
+  if(ok<parts.length)throw new Error(`${firstErr.message}${ok?` (${ok} of ${parts.length} parts are done and saved: tap AI mode again later to finish.)`:''}`);
+  delete doc.aiParts;
   return parseArticle(res.join('\n\n'));
 }
 
@@ -293,8 +309,7 @@ async function makeAI(){
 const toMarked=secs=>secs.map(s=>(s.h?'## '+s.h+'\n\n':'')+s.ps.map(p=>p.map(r=>r.m?`⟦${r.m}⟧${r.t}⟦/${r.m}⟧`:r.t).join('')).join('\n\n')).join('\n\n');
 async function translateArticle(secs,to){
   const groups=[];let cur=[],n=0;for(const s of secs){const len=toMarked([s]).length;if(cur.length&&n+len>8000){groups.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)groups.push(cur);
-  status(`Translating to ${to}… (0 of ${groups.length})`,.02);
-  const res=await pool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),3,(d,n)=>status(`Translating to ${to}… (${d} of ${n})`,d/n));
+  const res=await progressPool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),`Translating to ${to}`,g=>toMarked(g).length);
   return parseArticle(res.join('\n\n'));
 }
 // Readable view: YouTube's own free translation first; AI only if YouTube can't translate this video
@@ -310,12 +325,11 @@ async function translateReadable(to){
 }
 async function translateLines(lines,to){
   const batches=[];for(let i=0;i<lines.length;i+=120)batches.push(lines.slice(i,i+120).map((l,j)=>({i:i+j,t:l.text})));
-  status(`Translating transcript to ${to}… (0 of ${batches.length})`,.02);
   const out=lines.map(l=>({...l}));
-  await pool(batches,async b=>{
+  await progressPool(batches,async b=>{
     const txt=await retry(()=>ai('translate_lines',{to,text:b.map(x=>x.i+'|'+x.t).join('\n')}));
     for(const ln of txt.split('\n')){const m=ln.match(/^\s*(\d+)\s*\|\s*(.*)$/);if(m&&out[+m[1]]&&m[2].trim())out[+m[1]].text=m[2].trim()}
-  },3,(d,n)=>status(`Translating transcript to ${to}… (${d} of ${n})`,d/n));
+  },`Translating transcript to ${to}`,b=>b.reduce((n,x)=>n+x.t.length+6,0));
   return out;
 }
 
@@ -451,7 +465,7 @@ function drawNotes(){
 // ---------------------------------------------------------------- highlighting
 let floatRange=null;
 function selRange(){const s=getSelection();if(!s.rangeCount||s.isCollapsed)return null;const r=s.getRangeAt(0);return $('article').contains(r.commonAncestorContainer)&&r.toString().trim()?r:null}
-document.addEventListener('selectionchange',()=>{clearTimeout(selRange.t);selRange.t=setTimeout(()=>{if(view!=='ai'||$('reader').hidden)return;const r=selRange();if(!r){if(!$('float').contains(document.activeElement))hideFloat();return}floatRange=r.cloneRange();const b=r.getBoundingClientRect(),f=$('float');f.style.display='flex';const fw=f.offsetWidth;f.style.left=Math.max(8,Math.min(innerWidth-fw-8,b.left+b.width/2-fw/2))+'px';f.style.top=Math.min(innerHeight-60,b.bottom+10)+'px'},180)});
+document.addEventListener('selectionchange',()=>{clearTimeout(selRange.t);selRange.t=setTimeout(()=>{if(view!=='ai'||$('reader').hidden)return;const r=selRange();if(!r){if(!$('float').contains(document.activeElement))hideFloat();return}floatRange=r.cloneRange();const b=r.getBoundingClientRect(),f=$('float');f.style.display='flex';if(matchMedia('(pointer:coarse)').matches){f.classList.add('dock');return}f.classList.remove('dock');const fw=f.offsetWidth;f.style.left=Math.max(8,Math.min(innerWidth-fw-8,b.left+b.width/2-fw/2))+'px';f.style.top=Math.min(innerHeight-60,b.bottom+10)+'px'},180)});
 function hideFloat(){$('float').style.display='none'}
 function wrap(range,c){
   const art=$('article');const nodes=[];const tw=document.createTreeWalker(art,NodeFilter.SHOW_TEXT);
@@ -488,37 +502,120 @@ $('article').addEventListener('input',()=>{clearTimeout(commit.t);commit.t=setTi
 $('article').addEventListener('paste',e=>{if($('article').contentEditable!=='true')return;e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||new DataTransfer()).getData('text/plain'))});
 
 // ---------------------------------------------------------------- PDF
+// Pages are laid out here one by one (A4, normal reading size). Paragraphs that don't fit are split
+// between words, so no line is ever cut in half; each finished page becomes one PDF page.
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+function pdfBlocks(){
+  const notes=[],num=new Map(),blocks=[{k:'h1',t:doc.title},{k:'src',t:[doc.url,lang==='orig'?'':lang,'Notes made with YText',new Date().toLocaleDateString()].filter(Boolean).join(' · ')}];
+  for(const s of secs()){
+    if(s.h)blocks.push({k:'h2',t:s.h});
+    for(const p of s.ps){const toks=[];
+      p.forEach((r,ri)=>{
+        for(const w of r.t.split(/(?<=\s)/))if(w){if(w.length>30)for(const ch of Array.from(w))toks.push({t:ch,m:r.m});else toks.push({t:w,m:r.m})}  // no-space scripts split by character
+        const n=r.m&&doc.notes[r.m];
+        if(n&&n.text&&!p.slice(ri+1).some(x=>x.m===r.m)){if(!num.has(r.m)){num.set(r.m,num.size+1);notes.push({k:num.get(r.m),c:n.c||1,q:p.filter(x=>x.m===r.m).map(x=>x.t).join(' '),n:n.text})}toks.push({sup:num.get(r.m)})}
+      });
+      blocks.push({k:'p',toks})}}
+  if(notes.length){blocks.push({k:'h2',t:'My notes'});for(const n of notes)blocks.push({k:'note',n})}
+  return blocks;
+}
+function paraFrom(toks){const p=el('p');let cur=null;
+  for(const x of toks){
+    if(x.sup!=null){p.append(el('sup',null,'['+x.sup+']'));cur=null;continue}
+    if(x.m){if(!cur||cur.dataset.m!=String(x.m)){cur=el('mark','c'+((doc.notes[x.m]||{}).c||1));cur.dataset.m=x.m;p.append(cur)}cur.append(x.t)}
+    else{cur=null;p.append(x.t)}}
+  return p}
+function layoutPages(blocks,stage){
+  const pages=[];let inner;
+  const newPage=()=>{const pg=el('div','pg');inner=el('div','in');pg.append(inner);stage.append(pg);pages.push(pg)};
+  const overflows=()=>{const last=inner.lastElementChild;return last&&last.getBoundingClientRect().bottom>inner.getBoundingClientRect().bottom+0.5};
+  const room=()=>{const last=inner.lastElementChild;return inner.getBoundingClientRect().bottom-(last?last.getBoundingClientRect().bottom:inner.getBoundingClientRect().top)};
+  newPage();
+  for(const b of blocks){
+    if(b.k==='p'){
+      let toks=b.toks;
+      while(toks.length){
+        const p=paraFrom(toks);inner.append(p);if(!overflows())break;
+        // binary search: how many words fit on this page?
+        let lo=0,hi=toks.length-1;
+        while(lo<hi){const mid=Math.ceil((lo+hi)/2);p.replaceWith(paraFrom(toks.slice(0,mid)));const q=inner.lastElementChild;if(overflows()){q.replaceWith(p);hi=mid-1}else{q.replaceWith(p);lo=mid}}
+        if(lo<3&&inner.children.length>1){p.remove();newPage();continue}   // don't leave 1-2 words alone at a page end
+        const fit=Math.max(lo,1);p.replaceWith(paraFrom(toks.slice(0,fit)));toks=toks.slice(fit);if(toks.length)newPage();
+      }
+      continue}
+    let e;
+    if(b.k==='h1')e=el('h1',null,b.t);else if(b.k==='src')e=el('div','src',b.t);else if(b.k==='h2')e=el('h2',null,b.t);
+    else{e=el('div','nl c'+b.n.c);e.append(el('q',null,`[${b.n.k}] ${b.n.q}`),el('div',null,b.n.n))}
+    inner.append(e);
+    // a heading needs room for at least two lines after it; anything else just has to fit
+    if(overflows()||(b.k==='h2'&&room()<60)){if(inner.children.length>1){e.remove();newPage();inner.append(e)}}
+  }
+  pages.forEach((pg,i)=>{const ft=el('div','ft');ft.append(el('span',null,doc.title.length>70?doc.title.slice(0,70)+'…':doc.title),el('span',null,`${i+1} / ${pages.length}`));pg.append(ft)});
+  return pages;
+}
+// Page styles: used to lay pages out on screen and again when each page is drawn into the PDF.
+const PAGE_CSS=`.pg,.pg *{box-sizing:border-box;min-width:0}
+.pg{width:793px;height:1122px;background:#fff;color:#1b1b1b;padding:76px 78px 70px;position:relative;overflow:hidden;font:17px/1.65 "Libre Caslon Text",Georgia,"Noto Serif","Noto Serif Devanagari",serif;text-align:left;-webkit-font-smoothing:antialiased}
+.pg .in{height:100%;overflow:hidden}
+.pg .in>:first-child{margin-top:0}
+.pg h1{font-size:30px;line-height:1.2;margin:0 0 8px;font-weight:700;color:#0b5d63}
+.pg .src{font:13px/1.45 Inter,sans-serif;color:#5b636b;margin:0 0 26px;overflow-wrap:anywhere}
+.pg h2{font-size:22px;line-height:1.3;margin:26px 0 10px;font-weight:700}
+.pg p{margin:0 0 14px;overflow-wrap:break-word}
+.pg mark{color:#1b1b1b;background:#ffe873;border-radius:2px;padding:1px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pg mark.c2{background:#bdf0c6}.pg mark.c3{background:#ffcce0}.pg mark.c4{background:#c4e3ff}.pg mark::after{content:none}
+.pg sup{font:700 11px Inter,sans-serif;color:#0b5d63;margin-left:1px}
+.pg .nl{border-left:4px solid #ffe873;padding:6px 0 6px 14px;margin:0 0 14px}
+.pg .nl.c2{border-color:#bdf0c6}.pg .nl.c3{border-color:#ffcce0}.pg .nl.c4{border-color:#c4e3ff}
+.pg .nl q{display:block;font-style:italic;color:#333}.pg .nl div{margin-top:4px}
+.pg .ft{position:absolute;left:78px;right:78px;bottom:30px;display:flex;justify-content:space-between;font:12px Inter,sans-serif;color:#7b8794}`;
+let fontCss=null;
+async function embeddedFonts(){  // the fonts, inlined, so a page drawn as an image uses them too
+  if(fontCss!=null)return fontCss;
+  const list=[['Inter','normal',400,'inter-latin-400-normal'],['Inter','normal',600,'inter-latin-600-normal'],['Inter','normal',700,'inter-latin-700-normal'],
+    ['Libre Caslon Text','normal',400,'libre-caslon-text-latin-400-normal'],['Libre Caslon Text','normal',700,'libre-caslon-text-latin-700-normal'],['Libre Caslon Text','italic',400,'libre-caslon-text-latin-400-italic']];
+  const parts=await Promise.all(list.map(async([fam,st,w,f])=>{try{const b=await (await fetch('fonts/'+f+'.woff2')).blob();
+    const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)});
+    return `@font-face{font-family:"${fam}";font-style:${st};font-weight:${w};src:url(${d}) format("woff2")}`}catch(e){return ''}}));
+  return fontCss=parts.join('');
+}
+// Draw one laid-out page exactly as the browser shows it (correct Hindi, highlights in place).
+async function drawPage(pg,fonts){
+  const W=793,H=1122,S=2;
+  const xhtml=new XMLSerializer().serializeToString(pg);
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}${PAGE_CSS}</style>${xhtml}</div></foreignObject></svg>`;
+  const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  await img.decode();await new Promise(r=>requestAnimationFrame(()=>r()));
+  const c=document.createElement('canvas');c.width=W*S;c.height=H*S;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.9);
+}
 async function pdf(){
-  if(!window.html2pdf){status('The PDF maker is still loading. Try again in a moment.',null,true);return}
+  if(!window.jspdf){status('The PDF maker is still loading. Try again in a moment.',null,true);return}
   if($('article').contentEditable==='true')$('editBtn').click();
-  busyOn(true);status('Making your PDF…',.3);
+  busyOn(true);status('Making your PDF… 0%',0);
+  const stage=el('div');stage.id='pdfStage';stage.style.cssText='position:fixed;left:-20000px;top:0;width:793px';
+  const st=el('style');st.textContent=PAGE_CSS;stage.append(st);document.body.append(stage);
   try{
-    const ids=new Map();let k=0;
-    const notes=[];const blocks=[];let cur=null,size=0;
-    const nb=()=>{cur=document.createElement('div');cur.className='pdf';blocks.push(cur);size=0};
-    nb();const h=document.createElement('h1');h.textContent=doc.title;cur.append(h);
-    const src=document.createElement('div');src.className='src';src.textContent=(doc.url?doc.url+' · ':'')+(lang==='orig'?'':lang+' · ')+'Notes made with YText · '+new Date().toLocaleDateString();cur.append(src);
-    for(const s of secs()){
-      if(s.h){if(size>4200)nb();const e=document.createElement('h2');e.textContent=s.h;cur.append(e);size+=200}
-      for(const p of s.ps){if(size>5200)nb();const e=document.createElement('p');
-        for(const r of p){if(r.m){const m=document.createElement('mark');const n=doc.notes[r.m]||{};m.className='c'+(n.c||1);m.textContent=r.t;e.append(m);
-            if(n.text&&!ids.has(r.m)){ids.set(r.m,++k);notes.push({k,q:r.t,n:n.text})}
-            if(n.text){const last=p.filter(x=>x.m===r.m).pop();if(last===r){const sp=document.createElement('sup');sp.textContent='['+ids.get(r.m)+']';e.append(sp)}}}
-          else e.append(r.t)}
-        cur.append(e);size+=e.textContent.length}}
-    if(notes.length){nb();const e=document.createElement('h2');e.textContent='My notes';cur.append(e);
-      for(const n of notes){const d=document.createElement('div');d.className='nl';const q=document.createElement('q');q.textContent=`[${n.k}] ${n.q}`;const p=document.createElement('div');p.textContent=n.n;d.append(q,p);cur.append(d)}}
-    const opt={margin:[14,14,16,14],image:{type:'jpeg',quality:.9},html2canvas:{scale:2,backgroundColor:'#ffffff',useCORS:false},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','avoid-all']}};
-    let w=html2pdf().set(opt).from(blocks[0]).toPdf();
-    blocks.slice(1).forEach((b,i)=>{w=w.get('pdf').then(p=>{p.addPage();status(`Making your PDF… (${i+2} of ${blocks.length})`,(i+2)/blocks.length)}).from(b).toContainer().toCanvas().toPdf()});
-    const blob=await w.outputPdf('blob');
+    const fonts=await embeddedFonts();
+    if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+    const pages=layoutPages(pdfBlocks(),stage),n=pages.length;
+    const out=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+    for(let i=0;i<n;i++){
+      status(`Making your PDF… ${Math.round(100*i/n)}% (page ${i+1} of ${n})`,i/n);
+      const jpg=await drawPage(pages[i],fonts);
+      if(i)out.addPage();
+      out.addImage(jpg,'JPEG',0,0,210,297,undefined,'FAST');
+    }
+    out.setProperties({title:doc.title,creator:'YText'});
+    const blob=out.output('blob');
     const name=(doc.title.replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80)||'YText notes')+(lang==='orig'?'':' - '+lang)+'.pdf';
     if(mode==='app'){await saveInApp(blob,name);return}
     if(mode!=='server'&&!downloads){status('Downloading isn\'t available in this view. Open YText in the full app or in claude.ai to save the PDF.',null,true);return}
-    if(mode==='server'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);status('PDF downloaded.',null)}
+    if(mode==='server'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);status(`PDF downloaded (${n} page${n>1?'s':''}).`,null)}
     else{try{await downloads.save({filename:name,data:blob});status('PDF saved.',null)}catch(e){status(e.code==='declined'?'Download cancelled.':'Couldn\'t save the PDF here ('+(e.code||e.message)+').',null,e.code!=='declined')}}
   }catch(e){status('Couldn\'t make the PDF: '+(e.message||e),null,true)}
-  finally{busyOn(false)}
+  finally{stage.remove();busyOn(false)}
 }
 
 // ---------------------------------------------------------------- wiring

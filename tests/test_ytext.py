@@ -1,6 +1,7 @@
 """YText server tests: offline, YouTube and Claude are replaced with fakes."""
 import json
 import pathlib
+import time
 import shutil
 import subprocess
 import types
@@ -223,50 +224,75 @@ def test_ai_provider_choice(monkeypatch):
     assert server.ai_provider() == "gemini"
 
 
-def test_pick_gemini_model():
+def test_order_gemini_models():
     m = lambda n, gen=True: {"name": "models/" + n, "supportedGenerationMethods": ["generateContent"] if gen else ["embedContent"]}
     models = [m("gemini-2.5-flash"), m("gemini-3.0-flash"), m("gemini-3.5-flash-preview-09"), m("gemini-3.0-flash-lite"),
               m("gemini-3.0-pro"), m("gemini-3.0-flash-image"), m("text-embedding-004", False)]
+    assert server.order_gemini_models(models) == ["gemini-3.0-flash", "gemini-3.0-flash-lite", "gemini-2.5-flash",
+                                                  "gemini-3.5-flash-preview-09"]
     assert server.pick_gemini_model(models) == "gemini-3.0-flash"
-    assert server.pick_gemini_model([m("gemini-3.5-flash-preview-09")]) == "gemini-3.5-flash-preview-09"
     with pytest.raises(server.HTTPException):
         server.pick_gemini_model([m("text-embedding-004", False)])
 
 
-def test_gemini_answers(monkeypatch):
+def _ok(text, finish="STOP"):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": finish}]}
+
+
+@pytest.fixture
+def fake_gemini(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "g")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("YTEXT_AI_PROVIDER", raising=False)
-    monkeypatch.setattr(server, "_gemini_model", "gemini-3.0-flash")
+    monkeypatch.delenv("YTEXT_GEMINI_MODEL", raising=False)
+    monkeypatch.setattr(server, "_gemini_models", ["gemini-3.0-flash", "gemini-3.0-flash-lite"])
+    monkeypatch.setattr(server, "_cooldown", {})
     monkeypatch.setattr(server, "limiter", server.Limiter())
-    monkeypatch.setattr(server.time, "sleep", lambda s: None)
-    replies, sent = [], []
+    replies, sent = {}, []
 
     def fake(path, body=None, timeout=300):
-        sent.append((path, body))
-        r = replies.pop(0)
+        model = path.split("/")[1].split(":")[0]
+        sent.append(model)
+        r = replies[model].pop(0)
         if isinstance(r, Exception):
             raise r
         return r
     monkeypatch.setattr(server, "_gemini", fake)
+    return replies, sent
+
+
+def test_gemini_answers(fake_gemini, monkeypatch):
+    replies, sent = fake_gemini
     c = TestClient(server.app)
     body = {"task": "readable", "text": "um hello", "title": "T"}
-    replies.append({"candidates": [{"content": {"parts": [{"text": "thinking…", "thought": True}, {"text": "## Hi\n\nHello."}]},
-                                    "finishReason": "STOP"}]})
+    replies["gemini-3.0-flash"] = [{"candidates": [{"content": {"parts": [{"text": "thinking…", "thought": True},
+                                                                         {"text": "## Hi\n\nHello."}]}}]},
+                                   _ok("part", "MAX_TOKENS"), {"promptFeedback": {"blockReason": "SAFETY"}, "candidates": []}]
     assert c.post("/api/task", json=body).json()["text"] == "## Hi\n\nHello."
-    assert sent[-1][0] == "models/gemini-3.0-flash:generateContent" and "um hello" in sent[-1][1]["contents"][0]["parts"][0]["text"]
-    replies.append({"candidates": [{"content": {"parts": [{"text": "part"}]}, "finishReason": "MAX_TOKENS"}]})
     assert c.post("/api/task", json=body).json()["text"].endswith("[[TRUNCATED]]")
-    replies.append({"promptFeedback": {"blockReason": "SAFETY"}, "candidates": []})
     assert c.post("/api/task", json=body).status_code == 422
-    # free limit: one wait-and-retry, then a clear message
-    replies += [server.HTTPException(429, "free limit"), {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}]
-    assert c.post("/api/task", json=body).json()["text"] == "ok"
-    replies += [server.HTTPException(429, "free limit"), server.HTTPException(429, "free limit")]
-    assert c.post("/api/task", json=body).status_code == 429
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.setenv("YTEXT_AI_PROVIDER", "gemini")
     assert "GEMINI_API_KEY" in c.post("/api/task", json=body).json()["detail"]
+
+
+def test_gemini_switches_model_when_free_allowance_runs_out(fake_gemini):
+    replies, sent = fake_gemini
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello"}
+    # Flash's daily allowance is used up: YText moves to Flash-Lite at once, and skips Flash afterwards
+    replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=True)]
+    replies["gemini-3.0-flash-lite"] = [_ok("from lite"), _ok("lite again"), server.GeminiQuota(daily=False)]
+    assert c.post("/api/task", json=body).json()["text"] == "from lite"
+    assert c.post("/api/task", json=body).json()["text"] == "lite again"
+    assert sent == ["gemini-3.0-flash", "gemini-3.0-flash-lite", "gemini-3.0-flash-lite"]
+    r = c.post("/api/task", json=body)  # Lite now busy for a minute, Flash out for the day
+    assert r.status_code == 429 and "in a minute" in r.json()["detail"]
+    server._cooldown.clear()
+    replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=True)]
+    replies["gemini-3.0-flash-lite"] = [server.GeminiQuota(daily=True)]
+    r = c.post("/api/task", json=body)
+    assert r.status_code == 429 and "tomorrow" in r.json()["detail"]
 
 
 def test_gemini_http(monkeypatch):
@@ -285,18 +311,24 @@ def test_gemini_http(monkeypatch):
 
         def do_GET(self):
             seen["key"] = self.headers.get("x-goog-api-key")
-            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
+            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]},
+                                        {"name": "models/gemini-3.0-flash-lite", "supportedGenerationMethods": ["generateContent"]}]})
 
         def do_POST(self):
             n = int(self.headers["Content-Length"]); seen["body"] = json.loads(self.rfile.read(n)); seen["path"] = self.path
-            if seen["body"]["contents"][0]["parts"][0]["text"] == "bad key":
+            text = seen["body"]["contents"][0]["parts"][0]["text"]
+            if text == "bad key":
                 return self._send(400, {"error": {"message": "API key not valid. Please pass a valid API key."}})
+            if text == "quota" and "lite" not in self.path:
+                return self._send(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
+                    {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}})
             self._send(200, {"candidates": [{"content": {"parts": [{"text": "clean"}]}, "finishReason": "STOP"}]})
 
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setattr(server, "GEMINI_API", f"http://127.0.0.1:{srv.server_port}/v1beta")
-    monkeypatch.setattr(server, "_gemini_model", None)
+    monkeypatch.setattr(server, "_gemini_models", None)
+    monkeypatch.setattr(server, "_cooldown", {})
     monkeypatch.delenv("YTEXT_GEMINI_MODEL", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "free-key")
     try:
@@ -305,5 +337,7 @@ def test_gemini_http(monkeypatch):
         with pytest.raises(server.HTTPException) as e:
             server.ask_gemini("bad key")
         assert e.value.status_code == 401
+        assert server.ask_gemini("quota") == "clean"  # Flash answered 429 per-day: served by Flash-Lite
+        assert seen["path"].endswith("gemini-3.0-flash-lite:generateContent") and server._cooldown["gemini-3.0-flash"] > time.time() + 3600
     finally:
         srv.shutdown()

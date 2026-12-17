@@ -190,9 +190,17 @@ def ask_claude(prompt: str, system: str = "", max_tokens: int = 32000) -> str:
 
 
 # ------------------------------------------------------------------ Gemini (free tier)
+# Each Gemini model has its own free allowance (requests per minute and per day). When one model's
+# allowance runs out, YText moves on to the next model instead of failing.
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
-_gemini_model: Optional[str] = None
-_SKIP = ("lite", "image", "tts", "live", "audio", "embedding", "exp", "learnlm", "robotics", "computer", "native")
+_gemini_models: Optional[list] = None
+_cooldown: dict = {}  # model -> time until which its free allowance is used up
+_SKIP = ("image", "tts", "live", "audio", "embedding", "exp", "learnlm", "robotics", "computer", "native")
+
+
+class GeminiQuota(Exception):
+    def __init__(self, daily: bool):
+        self.daily = daily
 
 
 def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
@@ -208,13 +216,14 @@ def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")[:300]
+        detail = e.read().decode(errors="replace")[:2000]
         if e.code == 429:
-            raise HTTPException(429, "The free AI allowance is used up for now. Try again in a minute, "
-                                     "or tomorrow if today's free limit is reached.")
+            raise GeminiQuota(daily="PerDay" in detail)
         if e.code in (400, 401, 403) and "API key" in detail:
             raise HTTPException(401, "Google rejected the Gemini key. Check GEMINI_API_KEY on the server.")
-        raise HTTPException(502, f"Gemini error {e.code}: {detail}")
+        if e.code == 404:
+            raise LookupError(detail[:200])  # model not available to this key: try the next one
+        raise HTTPException(502, f"Gemini error {e.code}: {detail[:300]}")
     except (urllib.error.URLError, TimeoutError):
         raise HTTPException(502, "Couldn't reach Gemini. Try again in a moment.")
 
@@ -223,39 +232,57 @@ def _version(name: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", name.split("gemini-", 1)[-1])[:2]) or (0,)
 
 
-def pick_gemini_model(models: list[dict]) -> str:
-    """Newest stable "flash" model that can generate text: fast, and on Google's free tier."""
+def order_gemini_models(models: list[dict]) -> list[str]:
+    """Text models in the order YText tries them: newest stable Flash, then Flash-Lite (fast, larger free
+    allowance), then older ones, previews last."""
     ok = [m["name"].split("/", 1)[-1] for m in models
-          if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m.get("name", "")]
-    stable = [n for n in ok if not any(k in n for k in _SKIP + ("preview",))]
-    pool = stable or [n for n in ok if not any(k in n for k in _SKIP)] or ok
-    if not pool:
+          if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m.get("name", "")
+          and not any(k in m["name"] for k in _SKIP)]
+    key = lambda n: ("preview" not in n, _version(n), "lite" not in n, -len(n))
+    return sorted(dict.fromkeys(ok), key=key, reverse=True)
+
+
+def pick_gemini_model(models: list[dict]) -> str:
+    order = order_gemini_models(models)
+    if not order:
         raise HTTPException(502, "No Gemini text model is available to this key.")
-    return sorted(pool, key=lambda n: (_version(n), -len(n)), reverse=True)[0]
+    return order[0]
 
 
-def gemini_model() -> str:
-    global _gemini_model
+def gemini_models() -> list[str]:
+    global _gemini_models
     if os.environ.get("YTEXT_GEMINI_MODEL"):
-        return os.environ["YTEXT_GEMINI_MODEL"]
-    if _gemini_model is None:
-        _gemini_model = pick_gemini_model(_gemini("models?pageSize=200").get("models", []))
-    return _gemini_model
+        return [os.environ["YTEXT_GEMINI_MODEL"]]
+    if _gemini_models is None:
+        order = order_gemini_models(_gemini("models?pageSize=200").get("models", []))
+        if not order:
+            raise HTTPException(502, "No Gemini text model is available to this key.")
+        _gemini_models = order[:6]
+    return _gemini_models
 
 
 def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
-    data = None
-    for attempt in range(2):  # the free tier allows only a few requests a minute: wait once and retry
+    now = time.time()
+    daily_only, data = True, None
+    for model in gemini_models():
+        if _cooldown.get(model, 0) > now:
+            continue
         try:
-            data = _gemini(f"models/{gemini_model()}:generateContent", {
+            data = _gemini(f"models/{model}:generateContent", {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {"maxOutputTokens": max_tokens},
             })
             break
-        except HTTPException as e:
-            if e.status_code != 429 or attempt:
-                raise
-            time.sleep(12)
+        except GeminiQuota as q:
+            _cooldown[model] = now + (3 * 3600 if q.daily else 60)
+            daily_only = daily_only and q.daily
+        except LookupError:
+            _cooldown[model] = now + 24 * 3600
+    if data is None:
+        if daily_only:
+            raise HTTPException(429, "Today's free AI allowance is used up. Your progress is saved: "
+                                     "try again tomorrow (it resets every day).")
+        raise HTTPException(429, "The free AI is busy right now. Your progress is saved: try again in a minute.")
     cand = (data.get("candidates") or [{}])[0]
     if not cand.get("content") and (cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST")
                                     or data.get("promptFeedback", {}).get("blockReason")):
