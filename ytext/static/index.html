@@ -169,7 +169,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 </div>
 <div class="layout">
 <div class="col">
-<div id="readPane"><p class="ro">Original transcript · read only</p><div class="lines" id="lines"></div></div>
+<div id="readPane"><p class="ro" id="roNote">Original transcript · read only</p><div class="lines" id="lines"></div></div>
 <div id="aiPane" hidden>
 <p class="hint" id="aiHint">Select any words to highlight them or add a note.</p>
 <div id="article"></div>
@@ -297,6 +297,17 @@ async function translateArticle(secs,to){
   const res=await pool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),3,(d,n)=>status(`Translating to ${to}… (${d} of ${n})`,d/n));
   return parseArticle(res.join('\n\n'));
 }
+// Readable view: YouTube's own free translation first; AI only if YouTube can't translate this video
+async function translateReadable(to){
+  if(doc.url&&(mode==='app'||mode==='server')){
+    status(`Translating with YouTube to ${to}…`,.4);
+    try{
+      const j=mode==='app'?await YT.translateTranscript(doc.url,doc.track,to):await api('api/transcript',{url:doc.url,translate_to:to});
+      if(j.lines&&j.lines.length){doc.trBy=doc.trBy||{};doc.trBy[to]='YouTube';return j.lines}
+    }catch(e){/* not available from YouTube: use AI below */}
+  }
+  const out=await translateLines(doc.lines,to);doc.trBy=doc.trBy||{};doc.trBy[to]='AI';return out;
+}
 async function translateLines(lines,to){
   const batches=[];for(let i=0;i<lines.length;i+=120)batches.push(lines.slice(i,i+120).map((l,j)=>({i:i+j,t:l.text})));
   status(`Translating transcript to ${to}… (0 of ${batches.length})`,.02);
@@ -333,7 +344,7 @@ async function take(){
   busyOn(true);status('Taking transcript…',.3);
   try{
     const j=mode==='app'?await YT.fetchTranscript(url):await api('api/transcript',{url});
-    openDoc(newDoc({id:j.video_id,url:j.url,title:j.title,language:j.language_name||j.language||'',auto:j.auto_generated,lines:j.lines}));
+    openDoc(newDoc({id:j.video_id,url:j.url,title:j.title,language:j.language_name||j.language||'',auto:j.auto_generated,track:j.track,lines:j.lines}));
     status('');
   }catch(e){status(e.message,null,true)}
   finally{busyOn(false)}
@@ -388,7 +399,8 @@ async function render(){
   $('readPane').hidden=view!=='read';$('aiPane').hidden=view!=='ai';$('notes').hidden=view!=='ai';
   $('editBtn').hidden=$('pdfBtn').hidden=view!=='ai';hideFloat();
   if(view==='read'){
-    if(lang!=='orig'&&!doc.tr[lang]){busyOn(true);try{doc.tr[lang]=await translateLines(doc.lines,lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
+    if(lang!=='orig'&&!doc.tr[lang]){busyOn(true);try{doc.tr[lang]=await translateReadable(lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
+    $('roNote').textContent=lang==='orig'?'Original transcript · read only':`${lang} · translated by ${(doc.trBy||{})[lang]||'AI'} · read only`;
     drawLines(lang==='orig'?doc.lines:doc.tr[lang]);
   }else{
     if(!doc.ai.orig){busyOn(true);try{doc.ai.orig=await makeAI();saveDoc();status('')}catch(e){status('AI mode failed: '+e.message,null,true);view='read';busyOn(false);return render()}finally{busyOn(false)}}

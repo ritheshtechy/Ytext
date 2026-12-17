@@ -107,7 +107,21 @@ def choose_api_track(items: list, lang: Optional[str] = None):
 
 
 
-def _via_api(vid: str, lang: Optional[str]) -> dict:
+def match_language(name: str, langs: list[tuple[str, str]]) -> Optional[str]:
+    """Find YouTube's code for a language name ("Hindi" -> "hi") among (name, code) pairs."""
+    n = (name or "").strip().lower()
+    if not n:
+        return None
+    for lname, code in langs:
+        if lname.lower() == n or code.lower() == n:
+            return code
+    for lname, code in langs:  # "Chinese" -> "Chinese (Simplified)"
+        if lname.lower().startswith(n + " ") or n.startswith(lname.lower() + " "):
+            return code
+    return None
+
+
+def _via_api(vid: str, lang: Optional[str], translate_to: Optional[str] = None) -> dict:
     from youtube_transcript_api import YouTubeTranscriptApi
 
     api = YouTubeTranscriptApi(proxy_config=_proxy_config())
@@ -116,6 +130,11 @@ def _via_api(vid: str, lang: Optional[str]) -> dict:
     if not items:
         raise TranscriptError("This video has no captions.")
     pick = choose_api_track(items, lang)
+    if translate_to:  # YouTube's own free auto-translate of the captions
+        code = match_language(translate_to, [(t.language, t.language_code) for t in pick.translation_languages])
+        if not pick.is_translatable or not code:
+            raise TranscriptError(f"YouTube can't translate this video's captions into {translate_to}.")
+        pick = pick.translate(code)
     fetched = pick.fetch()
     lines = [{"start": round(float(s.start), 2), "text": clean(s.text)} for s in fetched]
     return {
@@ -214,8 +233,17 @@ def _via_whisper(vid: str, cookies: Optional[str], workdir: str) -> dict:
 
 
 def get_transcript(url: str, lang: Optional[str] = None, cookies: Optional[str] = None,
-                   workdir: str = "work") -> dict:
+                   workdir: str = "work", translate_to: Optional[str] = None) -> dict:
     vid = video_id(url)
+    if translate_to:
+        try:
+            r = _via_api(vid, lang, translate_to)
+        except TranscriptError:
+            raise
+        except Exception as e:
+            raise TranscriptError(f"Couldn't get YouTube's translation right now ({type(e).__name__}).")
+        r.update(video_id=vid, url=f"https://www.youtube.com/watch?v={vid}", title=r.get("title") or video_title(vid))
+        return r
     errors = []
     result = None
     for fn in (lambda: _via_api(vid, lang), lambda: _via_ytdlp(vid, lang, cookies)):

@@ -17,8 +17,8 @@ or anywhere watching a video isn't practical.
 
 ## Start it
 1. Install Python 3.10 or newer.
-2. Set your Claude key (for AI mode and translation): create one at https://console.anthropic.com and set
-   `ANTHROPIC_API_KEY` (or sign in once with `ant auth login`).
+2. For AI mode: a free Gemini key (https://aistudio.google.com/apikey) as `GEMINI_API_KEY`, or a paid Claude key
+   (https://console.anthropic.com) as `ANTHROPIC_API_KEY`.
 3. Double-click **`run.bat`** (Windows) or run **`./run.sh`** (macOS/Linux). It installs what's needed and opens
    YText at http://127.0.0.1:8000.
 
@@ -34,46 +34,59 @@ on a phone on the same Wi-Fi. Videos you open stay saved in that phone's browser
 ### Options
 | Setting | How |
 |---|---|
-| Claude model | `YTEXT_MODEL` environment variable (default `claude-opus-5-5`; `claude-sonnet-5-5` is cheaper) |
+| AI | `GEMINI_API_KEY` (free) or `ANTHROPIC_API_KEY`; see Settings below |
 | Port | `python -m ytext --port 9000` |
 | "Sign in to confirm you're not a bot" | export `cookies.txt` from your browser and set `YTEXT_COOKIES=/path/to/cookies.txt` |
 | Videos without captions | `pip install faster-whisper` and YText transcribes the audio itself (needs ffmpeg; slower) |
 
-## Put YText online
-The repository is ready for **Render** (free to start; `render.yaml` holds the settings). The included `Dockerfile`
-also works on any other host that runs containers (Railway, Fly.io, Google Cloud Run…).
+## Put YText online (free)
+YText can run entirely on free services:
 
-1. Sign up at https://render.com with your GitHub account.
-2. In Render: **New → Blueprint**, pick the `Ytext` repository and the branch that holds YText.
-3. Render asks for the settings below. Fill them in, then press **Apply**.
-4. After a few minutes your site is live at an address like `https://ytext-xxxx.onrender.com`.
-
-| Setting | What to put |
+| Part | Free option |
 |---|---|
-| `ANTHROPIC_API_KEY` | Your Claude API key (required). It stays in Render, never in the code. |
-| `YTEXT_ACCESS_CODE` | Optional. Set a code to let only people you give it to use the site; leave empty for public. |
-| `YTEXT_MODEL` | `claude-opus-5-5` (default, best quality) or `claude-sonnet-5-5` (about half the price). |
-| `YTEXT_AI_PER_DAY` | Whole-site cap on AI requests per day, so your Claude bill can't run away (default 3000). |
-| `WEBSHARE_PROXY_USERNAME` / `_PASSWORD` | Only if "Take transcript" fails online (see below). |
+| Taking transcripts | The Android app takes them on the phone: free, no key. |
+| Translating the transcript (Readable view) | YouTube's own auto-translate: free, no key. |
+| AI mode and translating AI-mode text | Google **Gemini** free tier (free key from Google AI Studio). |
+| Server | Render's free plan. |
+
+**1. Get a free Gemini key.** Go to https://aistudio.google.com/apikey, sign in with a Google account, click
+**Create API key**, and copy it. No payment card needed. Free-tier limits: a few requests per minute and a daily
+cap; when they are reached YText tells users to try again later. On the free tier Google may use what is sent
+to improve its products, so the transcripts you process may be seen by Google.
+
+**2. Put the server on Render.**
+1. Sign up at https://render.com with **Sign up with GitHub**, and let Render see the **Ytext** repository.
+2. **New + → Blueprint**, pick **Ytext**, branch **`claude/beautiful-ride-cx0jz0`**.
+3. Paste the Gemini key into **GEMINI_API_KEY**. Leave the other boxes empty. Click **Apply**.
+4. When the service shows **Live**, open `https://<your-service>.onrender.com/api/health`. It should say
+   `"ai":"gemini"`.
+5. In the YText app: **Settings → server address → Save** (or ask for an APK with the address built in).
+
+**Free-plan notes:** Render's free server sleeps after ~15 minutes unused; the first AI request then waits about a
+minute. Paid alternatives, if you outgrow the free ones: Claude (`ANTHROPIC_API_KEY`; `YTEXT_MODEL=claude-haiku-5-5`
+is about 1 cent per hour-long lecture) and Render's Starter plan.
+
+### Settings
+| Setting | What it does |
+|---|---|
+| `GEMINI_API_KEY` | Free AI through Google Gemini (used when no Claude key is set). |
+| `ANTHROPIC_API_KEY` | Paid AI through Claude instead. `YTEXT_MODEL` picks the model (default `claude-opus-5-5`). |
+| `YTEXT_AI_PROVIDER` | `gemini` or `claude`, to choose when both keys are set. |
+| `YTEXT_GEMINI_MODEL` | A specific Gemini model; by default YText picks the newest stable "flash" model. |
+| `YTEXT_ACCESS_CODE` | Optional: only people with the code can use the server. |
+| `YTEXT_AI_PER_DAY` | Whole-site cap on AI requests per day (default 3000). |
 
 **Protections built in:** the server only performs YText's own jobs (rewrite a transcript, translate text,
-translate lines), so it can't be used as a free general chatbot on your key. Each visitor is limited per hour
+translate lines), so it can't be used as a general chatbot on your key. Each visitor is limited per hour
 (`YTEXT_AI_PER_HOUR`, default 150 AI requests; `YTEXT_TRANSCRIPTS_PER_HOUR`, default 40), and the whole site per day.
 
-**If "Take transcript" fails online:** YouTube often blocks requests coming from hosting companies' servers
-(it works fine on your own computer). The fix is a "residential" proxy: create a Webshare account
-(https://www.webshare.io, choose a *Residential* plan), and add its proxy username and password as
-`WEBSHARE_PROXY_USERNAME` / `WEBSHARE_PROXY_PASSWORD` in Render. Any other proxy works too: set `YTEXT_PROXY_URL`
-to `http://user:password@host:port`.
+**If the website's "Take transcript" fails online:** YouTube often blocks requests from hosting companies'
+servers. This doesn't affect the Android app, which takes transcripts on the phone. For the website, a
+"residential" proxy fixes it (paid, e.g. Webshare): set `WEBSHARE_PROXY_USERNAME` / `WEBSHARE_PROXY_PASSWORD`, or
+`YTEXT_PROXY_URL=http://user:password@host:port`.
 
-**Costs to expect:** Render's free plan costs nothing but sleeps when unused (the first visit then takes about a
-minute); its paid plan stays awake. Claude is billed per use on your key: AI mode on a one-hour lecture (about
-9,000 spoken words) costs roughly $0.30 with `claude-opus-5-5` or $0.15 with `claude-sonnet-5-5`, and each
-translation about the same again (more for languages like Hindi or Tamil, which take more tokens). Opening a
-video again costs nothing: results are saved on the reader's device. A residential proxy, if needed, is a few dollars a month.
-
-**Videos without captions** can't be read by the online version (listening to audio needs a much bigger server);
-visitors see a clear message. The version on your own computer can do it with `faster-whisper` installed.
+**Videos without captions** can't be read by the online version; visitors see a clear message. The version on
+your own computer can do it with `faster-whisper` installed.
 
 ## Android app
 `app/` holds YText as an Android app. It takes transcripts on the phone itself (no YouTube blocking, no proxy),

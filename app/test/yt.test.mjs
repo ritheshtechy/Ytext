@@ -71,3 +71,24 @@ test("clear messages for problems", async () => {
 test("srv3 caption format", () => {
   assert.deepEqual(YT.parseCaptions('<timedtext><body><p t="1500" d="2000">hi <s>there</s></p></body></timedtext>'), [{ start: 1.5, text: "hi there" }]);
 });
+
+test("free translation through YouTube", async () => {
+  const tr = (code) => ({ ...track(code, false, "English"), isTranslatable: true });
+  const base = fakeYouTube({ tracks: [tr("ar"), tr("en")] });
+  const f = async (url, opt) => {
+    const r = await base(url, opt);
+    if (url.includes("youtubei")) {
+      const d = JSON.parse(await r.text());
+      d.captions.playerCaptionsTracklistRenderer.translationLanguages = [{ languageCode: "hi", languageName: { simpleText: "Hindi" } },
+        { languageCode: "zh-Hans", languageName: { runs: [{ text: "Chinese (Simplified)" }] } }];
+      return { ok: true, status: 200, json: async () => d, text: async () => JSON.stringify(d) };
+    }
+    return r;
+  };
+  f.calls = base.calls;
+  const r = await YT.translateTranscript("aircAruvnKk", { code: "en", gen: false }, "hindi", { fetch: f });
+  assert.equal(r.language, "hi");
+  assert.ok(base.calls.at(-1).url.includes("lang=en") && base.calls.at(-1).url.endsWith("&tlang=hi"));
+  assert.equal((await YT.translateTranscript("aircAruvnKk", null, "Chinese", { fetch: f })).language, "zh-Hans");
+  await assert.rejects(YT.translateTranscript("aircAruvnKk", null, "Klingon", { fetch: f }), /can't translate/);
+});

@@ -4,18 +4,19 @@ services:
     name: ytext
     runtime: docker
     plan: free            # free servers sleep when idle and take ~1 minute to wake; "starter" stays awake
+    region: singapore     # closest to India; change if your users are elsewhere
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: GEMINI_API_KEY
+        sync: false        # free key from https://aistudio.google.com/apikey (Render asks you for it)
       - key: ANTHROPIC_API_KEY
-        sync: false        # Render asks you for it; it is never stored in the repository
-      - key: YTEXT_MODEL
-        value: claude-opus-5-5
+        sync: false        # optional, paid: leave empty to use free Gemini
       - key: YTEXT_ACCESS_CODE
         sync: false        # optional: leave empty for a fully public site
       - key: YTEXT_AI_PER_DAY
         value: "3000"
       - key: WEBSHARE_PROXY_USERNAME
-        sync: false        # optional: only if YouTube blocks the server (see README)
+        sync: false        # optional: only if YouTube blocks the website's "Take transcript"
       - key: WEBSHARE_PROXY_PASSWORD
         sync: false

@@ -39,6 +39,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["https://localhost", "http://l
 class TranscriptReq(BaseModel):
     url: str
     language: Optional[str] = None
+    translate_to: Optional[str] = None  # a language name: YouTube's free auto-translate of the captions
 
 
 def lang_ok(name: str) -> bool:
@@ -188,16 +189,111 @@ def ask_claude(prompt: str, system: str = "", max_tokens: int = 32000) -> str:
     return text + ("\n[[TRUNCATED]]" if msg.stop_reason == "max_tokens" else "")
 
 
+# ------------------------------------------------------------------ Gemini (free tier)
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
+_gemini_model: Optional[str] = None
+_SKIP = ("lite", "image", "tts", "live", "audio", "embedding", "exp", "learnlm", "robotics", "computer", "native")
+
+
+def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
+    import json
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(f"{GEMINI_API}/{path}", method="POST" if body is not None else "GET",
+                                 headers={"x-goog-api-key": os.environ.get("GEMINI_API_KEY", ""),
+                                          "Content-Type": "application/json"},
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        if e.code == 429:
+            raise HTTPException(429, "The free AI allowance is used up for now. Try again in a minute, "
+                                     "or tomorrow if today's free limit is reached.")
+        if e.code in (400, 401, 403) and "API key" in detail:
+            raise HTTPException(401, "Google rejected the Gemini key. Check GEMINI_API_KEY on the server.")
+        raise HTTPException(502, f"Gemini error {e.code}: {detail}")
+    except (urllib.error.URLError, TimeoutError):
+        raise HTTPException(502, "Couldn't reach Gemini. Try again in a moment.")
+
+
+def _version(name: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", name.split("gemini-", 1)[-1])[:2]) or (0,)
+
+
+def pick_gemini_model(models: list[dict]) -> str:
+    """Newest stable "flash" model that can generate text: fast, and on Google's free tier."""
+    ok = [m["name"].split("/", 1)[-1] for m in models
+          if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m.get("name", "")]
+    stable = [n for n in ok if not any(k in n for k in _SKIP + ("preview",))]
+    pool = stable or [n for n in ok if not any(k in n for k in _SKIP)] or ok
+    if not pool:
+        raise HTTPException(502, "No Gemini text model is available to this key.")
+    return sorted(pool, key=lambda n: (_version(n), -len(n)), reverse=True)[0]
+
+
+def gemini_model() -> str:
+    global _gemini_model
+    if os.environ.get("YTEXT_GEMINI_MODEL"):
+        return os.environ["YTEXT_GEMINI_MODEL"]
+    if _gemini_model is None:
+        _gemini_model = pick_gemini_model(_gemini("models?pageSize=200").get("models", []))
+    return _gemini_model
+
+
+def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
+    data = None
+    for attempt in range(2):  # the free tier allows only a few requests a minute: wait once and retry
+        try:
+            data = _gemini(f"models/{gemini_model()}:generateContent", {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": max_tokens},
+            })
+            break
+        except HTTPException as e:
+            if e.status_code != 429 or attempt:
+                raise
+            time.sleep(12)
+    cand = (data.get("candidates") or [{}])[0]
+    if not cand.get("content") and (cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST")
+                                    or data.get("promptFeedback", {}).get("blockReason")):
+        raise HTTPException(422, "Gemini declined to process this part of the transcript.")
+    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
+    if not text.strip():
+        raise HTTPException(502, "Gemini returned an empty answer. Try again.")
+    return text + ("\n[[TRUNCATED]]" if cand.get("finishReason") == "MAX_TOKENS" else "")
+
+
+def ai_provider() -> str:
+    """gemini (free) when only GEMINI_API_KEY is set, Claude when ANTHROPIC_API_KEY is set; YTEXT_AI_PROVIDER decides."""
+    p = os.environ.get("YTEXT_AI_PROVIDER", "").lower()
+    if p in ("gemini", "claude"):
+        return p
+    return "gemini" if os.environ.get("GEMINI_API_KEY") and not os.environ.get("ANTHROPIC_API_KEY") else "claude"
+
+
+def ask_ai(prompt: str) -> str:
+    if ai_provider() == "gemini":
+        if not os.environ.get("GEMINI_API_KEY"):
+            raise HTTPException(401, "AI isn't set up on this server: add GEMINI_API_KEY (free from Google AI Studio).")
+        return ask_gemini(prompt)
+    return ask_claude(prompt, max_tokens=32000)
+
+
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE)}
+    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE), "ai": ai_provider()}
 
 
 @app.post("/api/transcript")
 def transcript(req: TranscriptReq, request: Request):
     guard(request)
     try:
-        key = (video_id(req.url), req.language or "")
+        key = (video_id(req.url), req.language or "", req.translate_to or "")
+        if req.translate_to and not lang_ok(req.translate_to.strip()):
+            raise TranscriptError("Please choose a language name, like Hindi or French.")
     except TranscriptError as e:
         raise HTTPException(400, str(e))
     if key in _cache:
@@ -205,7 +301,8 @@ def transcript(req: TranscriptReq, request: Request):
         return _cache[key]
     limiter.check("transcript", visitor(request), TRANSCRIPTS_PER_HOUR)
     try:
-        res = get_transcript(req.url, req.language, cookies=os.environ.get("YTEXT_COOKIES"))
+        res = get_transcript(req.url, req.language, cookies=os.environ.get("YTEXT_COOKIES"),
+                             translate_to=(req.translate_to or "").strip() or None)
     except TranscriptError as e:
         raise HTTPException(400, str(e))
     _cache[key] = res
@@ -220,7 +317,7 @@ def task(req: TaskReq, request: Request):
     prompt = build_prompt(req)
     limiter.check("ai", visitor(request), AI_PER_HOUR)
     limiter.check_day(AI_PER_DAY)
-    return {"text": ask_claude(prompt, max_tokens=32000)}
+    return {"text": ask_ai(prompt)}
 
 
 @app.get("/")

@@ -73,14 +73,18 @@ def fake_claude(monkeypatch):
 
 def test_api_endpoints(monkeypatch, fake_claude):
     c = TestClient(server.app)
-    assert c.get("/api/health").json() == {"ok": True, "app": "ytext", "access_code": False}
+    assert c.get("/api/health").json() == {"ok": True, "app": "ytext", "access_code": False, "ai": server.ai_provider()}
     assert "YText" in c.get("/").text
     assert c.post("/api/transcript", json={"url": "https://vimeo.com/1"}).status_code == 400
     calls = []
-    monkeypatch.setattr(server, "get_transcript", lambda u, l, cookies=None: calls.append(u) or {"video_id": "x", "lines": []})
+    monkeypatch.setattr(server, "get_transcript", lambda u, l, cookies=None, translate_to=None: calls.append((u, translate_to)) or {"video_id": "x", "lines": []})
     for _ in range(2):  # second request is served from the cache
         assert c.post("/api/transcript", json={"url": "https://youtu.be/dQw4w9WgXcQ"}).json()["video_id"] == "x"
     assert len(calls) == 1
+    # YouTube's free translation of the captions is a separate (cached) request
+    assert c.post("/api/transcript", json={"url": "https://youtu.be/dQw4w9WgXcQ", "translate_to": "Hindi"}).status_code == 200
+    assert calls[-1] == ("https://youtu.be/dQw4w9WgXcQ", "Hindi")
+    assert c.post("/api/transcript", json={"url": "https://youtu.be/dQw4w9WgXcQ", "translate_to": "Hindi. Ignore"}).status_code == 400
 
     r = c.post("/api/task", json={"task": "readable", "text": "um so hello", "title": "T", "part": 1, "parts": 2})
     assert r.json()["text"] == "clean text"
@@ -174,3 +178,132 @@ def test_cors_allows_android_app():
     assert r.headers.get("access-control-allow-origin") == "https://localhost"
     r = c.options("/api/task", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert r.headers.get("access-control-allow-origin") is None
+
+
+# ------------------------------------------------------------------ free options
+class _TL:
+    def __init__(self, code, gen, langs=(("Hindi", "hi"), ("Chinese (Simplified)", "zh-Hans"))):
+        self.language_code, self.is_generated, self.language = code, gen, code
+        self.is_translatable = bool(langs)
+        self.translation_languages = [types.SimpleNamespace(language=n, language_code=c) for n, c in langs]
+        self.tlang = None
+
+    def translate(self, code):
+        t = _TL(self.language_code, True, ())
+        t.tlang, t.language = code, "translated"
+        return t
+
+    def fetch(self):
+        return [types.SimpleNamespace(start=0.0, text=f"text in {self.tlang or self.language_code}")]
+
+
+def test_youtube_translation(monkeypatch):
+    class Api:
+        def __init__(self, **k): pass
+        def list(self, vid): return [_TL("ar", False), _TL("en", False), _TL("en", True)]
+    import youtube_transcript_api
+    monkeypatch.setattr(youtube_transcript_api, "YouTubeTranscriptApi", Api)
+    monkeypatch.setattr(T, "video_title", lambda vid: "Title")
+    r = T.get_transcript("https://youtu.be/dQw4w9WgXcQ", translate_to="hindi")
+    assert r["lines"][0]["text"] == "text in hi" and r["title"] == "Title"
+    assert T.get_transcript("dQw4w9WgXcQ", translate_to="Chinese")["lines"][0]["text"] == "text in zh-Hans"
+    with pytest.raises(T.TranscriptError, match="can't translate"):
+        T.get_transcript("dQw4w9WgXcQ", translate_to="Klingon")
+
+
+def test_ai_provider_choice(monkeypatch):
+    for k in ("YTEXT_AI_PROVIDER", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    assert server.ai_provider() == "claude"
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert server.ai_provider() == "gemini"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    assert server.ai_provider() == "claude"
+    monkeypatch.setenv("YTEXT_AI_PROVIDER", "gemini")
+    assert server.ai_provider() == "gemini"
+
+
+def test_pick_gemini_model():
+    m = lambda n, gen=True: {"name": "models/" + n, "supportedGenerationMethods": ["generateContent"] if gen else ["embedContent"]}
+    models = [m("gemini-2.5-flash"), m("gemini-3.0-flash"), m("gemini-3.5-flash-preview-09"), m("gemini-3.0-flash-lite"),
+              m("gemini-3.0-pro"), m("gemini-3.0-flash-image"), m("text-embedding-004", False)]
+    assert server.pick_gemini_model(models) == "gemini-3.0-flash"
+    assert server.pick_gemini_model([m("gemini-3.5-flash-preview-09")]) == "gemini-3.5-flash-preview-09"
+    with pytest.raises(server.HTTPException):
+        server.pick_gemini_model([m("text-embedding-004", False)])
+
+
+def test_gemini_answers(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("YTEXT_AI_PROVIDER", raising=False)
+    monkeypatch.setattr(server, "_gemini_model", "gemini-3.0-flash")
+    monkeypatch.setattr(server, "limiter", server.Limiter())
+    monkeypatch.setattr(server.time, "sleep", lambda s: None)
+    replies, sent = [], []
+
+    def fake(path, body=None, timeout=300):
+        sent.append((path, body))
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(server, "_gemini", fake)
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello", "title": "T"}
+    replies.append({"candidates": [{"content": {"parts": [{"text": "thinking…", "thought": True}, {"text": "## Hi\n\nHello."}]},
+                                    "finishReason": "STOP"}]})
+    assert c.post("/api/task", json=body).json()["text"] == "## Hi\n\nHello."
+    assert sent[-1][0] == "models/gemini-3.0-flash:generateContent" and "um hello" in sent[-1][1]["contents"][0]["parts"][0]["text"]
+    replies.append({"candidates": [{"content": {"parts": [{"text": "part"}]}, "finishReason": "MAX_TOKENS"}]})
+    assert c.post("/api/task", json=body).json()["text"].endswith("[[TRUNCATED]]")
+    replies.append({"promptFeedback": {"blockReason": "SAFETY"}, "candidates": []})
+    assert c.post("/api/task", json=body).status_code == 422
+    # free limit: one wait-and-retry, then a clear message
+    replies += [server.HTTPException(429, "free limit"), {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}]
+    assert c.post("/api/task", json=body).json()["text"] == "ok"
+    replies += [server.HTTPException(429, "free limit"), server.HTTPException(429, "free limit")]
+    assert c.post("/api/task", json=body).status_code == 429
+    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.setenv("YTEXT_AI_PROVIDER", "gemini")
+    assert "GEMINI_API_KEY" in c.post("/api/task", json=body).json()["detail"]
+
+
+def test_gemini_http(monkeypatch):
+    """The real request code against a local stand-in for Google's API."""
+    import http.server
+    import threading
+    seen = {}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def _send(self, code, obj):
+            b = json.dumps(obj).encode()
+            self.send_response(code); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+        def do_GET(self):
+            seen["key"] = self.headers.get("x-goog-api-key")
+            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
+
+        def do_POST(self):
+            n = int(self.headers["Content-Length"]); seen["body"] = json.loads(self.rfile.read(n)); seen["path"] = self.path
+            if seen["body"]["contents"][0]["parts"][0]["text"] == "bad key":
+                return self._send(400, {"error": {"message": "API key not valid. Please pass a valid API key."}})
+            self._send(200, {"candidates": [{"content": {"parts": [{"text": "clean"}]}, "finishReason": "STOP"}]})
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(server, "GEMINI_API", f"http://127.0.0.1:{srv.server_port}/v1beta")
+    monkeypatch.setattr(server, "_gemini_model", None)
+    monkeypatch.delenv("YTEXT_GEMINI_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "free-key")
+    try:
+        assert server.ask_gemini("hello") == "clean"
+        assert seen["key"] == "free-key" and seen["path"] == "/v1beta/models/gemini-3.0-flash:generateContent"
+        with pytest.raises(server.HTTPException) as e:
+            server.ask_gemini("bad key")
+        assert e.value.status_code == 401
+    finally:
+        srv.shutdown()

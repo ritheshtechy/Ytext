@@ -11,14 +11,16 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not "%ANTHROPIC_API_KEY%"=="" goto haskey
+if not "%GEMINI_API_KEY%%ANTHROPIC_API_KEY%"=="" goto haskey
 echo.
-echo YText needs a Claude API key for AI mode and translation.
-echo Create one at https://console.anthropic.com  (Settings - API keys).
-echo Press Enter without a key to skip: taking and reading transcripts still works.
-set /p ANTHROPIC_API_KEY=Paste your Claude API key: 
-if "%ANTHROPIC_API_KEY%"=="" goto haskey
-setx ANTHROPIC_API_KEY "%ANTHROPIC_API_KEY%" >nul
+echo AI mode needs a key. Get a free one at https://aistudio.google.com/apikey  (Create API key).
+echo Press Enter without a key to skip: taking, reading and translating transcripts still work.
+set "k="
+set /p k=Paste your key: 
+if "%k%"=="" goto haskey
+if /i "%k:~0,7%"=="sk-ant-" (set "KEYNAME=ANTHROPIC_API_KEY") else (set "KEYNAME=GEMINI_API_KEY")
+set "%KEYNAME%=%k%"
+setx %KEYNAME% "%k%" >nul
 echo Key saved for next time.
 :haskey
 

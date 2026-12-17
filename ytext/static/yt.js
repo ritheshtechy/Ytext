@@ -64,8 +64,8 @@
   const BLOCKED =
     "YouTube is asking this connection to prove it isn't a robot. Wait a few minutes and try again, or switch between Wi-Fi and mobile data.";
 
-  async function fetchTranscript(url, opts = {}) {
-    const f = opts.fetch || root.fetch.bind(root);
+  /** Read the video's page and player data: {id, data, get} (get = text download with the same headers). */
+  async function player(url, f) {
     const id = videoId(url);
     if (!id) throw new YTError("That doesn't look like a YouTube link.");
     const headers = { "Accept-Language": "en-US" };
@@ -110,14 +110,35 @@
       if (ps.status === "ERROR") throw new YTError("This video is unavailable (private, removed or the link is wrong).");
       throw new YTError("YouTube won't play this video here" + (reason ? ": " + reason : "."));
     }
-    const tracks = data.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    const caps = data.captions?.playerCaptionsTracklistRenderer;
+    const tracks = caps?.captionTracks;
     if (!tracks || !tracks.length) throw new YTError("This video has no captions, so YText can't read it.");
     const items = tracks.map((t) => ({
       code: t.languageCode,
       gen: t.kind === "asr",
       name: t.name?.simpleText || (t.name?.runs || []).map((x) => x.text).join("") || t.languageCode,
       url: t.baseUrl.replace("&fmt=srv3", ""),
+      translatable: !!t.isTranslatable,
     }));
+    const langs = (caps.translationLanguages || []).map((l) => ({
+      code: l.languageCode,
+      name: l.languageName?.simpleText || (l.languageName?.runs || []).map((x) => x.text).join("") || l.languageCode,
+    }));
+    return { id, data, get, items, langs };
+  }
+
+  /** Find YouTube's code for a language name ("hindi" -> "hi"); see match_language in ytext/transcript.py. */
+  function matchLanguage(name, langs) {
+    const n = (name || "").trim().toLowerCase();
+    if (!n) return null;
+    const exact = langs.find((l) => l.name.toLowerCase() === n || l.code.toLowerCase() === n);
+    if (exact) return exact.code;
+    const near = langs.find((l) => l.name.toLowerCase().startsWith(n + " ") || n.startsWith(l.name.toLowerCase() + " "));
+    return near ? near.code : null;
+  }
+
+  async function fetchTranscript(url, opts = {}) {
+    const { id, data, get, items } = await player(url, opts.fetch || root.fetch.bind(root));
     const pick = chooseTrack(items, opts.lang);
     const lines = parseCaptions(await get(pick.url));
     if (!lines.length) throw new YTError("The captions for this video came back empty. Try again in a moment.");
@@ -128,11 +149,23 @@
       language: pick.code,
       language_name: pick.name.replace(/\s*\(auto-generated\)/i, ""),
       auto_generated: pick.gen,
+      track: { code: pick.code, gen: pick.gen },
       lines,
       source: "captions",
     };
   }
 
-  root.YT = { fetchTranscript, videoId, parseCaptions, chooseTrack, YTError };
+  /** YouTube's own free auto-translation of the same caption track into another language. */
+  async function translateTranscript(url, track, toName, opts = {}) {
+    const { get, items, langs } = await player(url, opts.fetch || root.fetch.bind(root));
+    const src = (track && items.find((t) => t.code === track.code && t.gen === track.gen)) || chooseTrack(items);
+    const code = matchLanguage(toName, langs);
+    if (!src.translatable || !code) throw new YTError(`YouTube can't translate this video's captions into ${toName}.`);
+    const lines = parseCaptions(await get(src.url + "&tlang=" + encodeURIComponent(code)));
+    if (!lines.length) throw new YTError("YouTube's translation came back empty.");
+    return { lines, language: code };
+  }
+
+  root.YT = { fetchTranscript, translateTranscript, matchLanguage, videoId, parseCaptions, chooseTrack, YTError };
   if (typeof module !== "undefined") module.exports = root.YT;
 })(typeof window !== "undefined" ? window : globalThis);
