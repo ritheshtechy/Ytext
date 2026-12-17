@@ -109,6 +109,8 @@ class Store:
         self.q("CREATE TABLE IF NOT EXISTS ytext_models (day TEXT NOT NULL, model TEXT NOT NULL, "
                "requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, model))")
         self.q("CREATE TABLE IF NOT EXISTS ytext_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+        self.q("CREATE TABLE IF NOT EXISTS ytext_quality (day TEXT NOT NULL, model TEXT NOT NULL, answers INTEGER NOT NULL "
+               "DEFAULT 0, good INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, model))")
         try:  # added later: when each user last used YText
             self.q("ALTER TABLE ytext_users ADD COLUMN last_seen REAL")
         except Exception:
@@ -179,6 +181,16 @@ class Store:
             old = self.get("limit:" + model)
             if old is None or n > int(old):
                 self.put("limit:" + model, str(n))
+
+    # answer quality per model: good = passed YText's checks (right language, complete) with no repair needed
+    def add_quality(self, day: str, model: str, good: bool) -> None:
+        self.q("INSERT INTO ytext_quality (day, model, answers, good) VALUES (?, ?, 1, ?) ON CONFLICT (day, model) DO "
+               "UPDATE SET answers = ytext_quality.answers + 1, good = ytext_quality.good + excluded.good",
+               (day, model, 1 if good else 0))
+
+    def quality(self, since_day: str) -> dict:
+        rows = self.q("SELECT model, SUM(answers), SUM(good) FROM ytext_quality WHERE day >= ? GROUP BY model", (since_day,))
+        return {r[0]: (int(r[1]), int(r[2])) for r in rows}
 
     def learned_limits(self) -> dict:
         return {r[0][6:]: int(r[1]) for r in self.q("SELECT k, v FROM ytext_meta WHERE k LIKE ?", ("limit:%",))}

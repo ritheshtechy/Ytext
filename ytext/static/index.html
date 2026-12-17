@@ -189,7 +189,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <h3>AI usage today</h3>
 <div id="useTop" class="hint">Loading…</div>
 <div id="useRows"></div>
-<p class="hint">Google doesn't tell apps how much free allowance is left, so YText counts its own requests. A model's daily limit appears here once it is reached. Counting starts again when the free server wakes up after sleeping. Google's official numbers: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> → Usage.</p>
+<p class="hint">YText uses only Google's strongest free models, best first. Quality is the share of a model's answers that were right first time (correct language, complete, no repair needed); a model below 95% is set aside. Google doesn't tell apps how much free allowance is left, so YText counts its own requests. A model's daily limit appears here once it is reached. Counting starts again when the free server wakes up after sleeping. Google's official numbers: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> → Usage.</p>
 </div>
 </div>
 </div>
@@ -817,10 +817,10 @@ function drawUsage(){
   top.append(`Free limits reset in ${ago(j.reset_at-now)} (at ${reset} your time). YText today: ${fmtN(j.site_today)} of ${fmtN(j.site_cap)} AI requests. Counting since ${ago(now-j.counting_since)} ago.`);
   const box=$('useRows');box.textContent='';
   (j.models||[]).forEach((m,i)=>{
-    const row=el('div','um');row.append(el('b',null,nice(m.name)+(i===0?' · used first':'')+(/^gemma/.test(m.name)?' · base':'')));
-    const st=m.available_again&&m.available_again>now?m.state:'ok';
-    row.append(el('span','pill '+st,st==='ok'?'Available':st==='busy'?`Busy · ${ago(m.available_again-now)}`:`Used up · back in ${ago(m.available_again-now)}`));
-    row.append(el('small',null,`${fmtN(m.requests)} request${m.requests===1?'':'s'} today · ${fmtN(m.tokens_in+m.tokens_out)} tokens (${fmtN(m.tokens_in)} in, ${fmtN(m.tokens_out)} out) · daily limit: ${m.limit_seen?fmtN(m.limit_seen)+' requests (reached today)':'not reached yet'}`));
+    const row=el('div','um');row.append(el('b',null,nice(m.name)+(i===0?' · used first':'')));
+    const st=m.set_aside?'used_up':m.available_again&&m.available_again>now?m.state:'ok';
+    row.append(el('span','pill '+st,m.set_aside?'Set aside · quality below 95%':st==='ok'?'Available':st==='busy'?`Busy · ${ago(m.available_again-now)}`:`Used up · back in ${ago(m.available_again-now)}`));
+    row.append(el('small',null,`Quality: ${m.quality==null?'not measured yet':m.quality+'% right first time ('+fmtN(m.quality_answers)+' answers, last 7 days)'} · ${fmtN(m.requests)} request${m.requests===1?'':'s'} today · daily limit: ${m.limit_seen?fmtN(m.limit_seen)+' requests (reached today)':'not reached yet'}`));
     box.append(row)});
   if(!(j.models||[]).length)box.append(el('p','hint','No Gemini models found for this key yet.'));
 }

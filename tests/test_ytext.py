@@ -314,7 +314,7 @@ def test_gemini_http(monkeypatch):
 
         def do_GET(self):
             seen["key"] = self.headers.get("x-goog-api-key")
-            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
+            self._send(200, {"models": [{"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]}]})
 
         def do_POST(self):
             n = int(self.headers["Content-Length"]); seen["body"] = json.loads(self.rfile.read(n)); seen["path"] = self.path
@@ -338,15 +338,15 @@ def test_gemini_http(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "free-key")
     try:
         assert server.ask_gemini("hello") == "clean"
-        assert seen["key"] == "free-key" and seen["path"] == "/v1beta/models/gemini-3.0-flash:generateContent"
-        server._gemini_models = ["gemini-3.0-flash", "gemini-3.0-flash-lite"]
+        assert seen["key"] == "free-key" and seen["path"] == "/v1beta/models/gemini-3.8-flash:generateContent"
+        server._gemini_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
         with pytest.raises(server.HTTPException) as e:
             server.ask_gemini("bad key")
         assert e.value.status_code == 401
         assert server.ask_gemini("overloaded") == "clean"  # Flash answered 503 "high demand": served by Flash-Lite
         server._cooldown.clear()
         assert server.ask_gemini("quota") == "clean"  # Flash answered 429 per-day: served by Flash-Lite
-        assert seen["path"].endswith("gemini-3.0-flash-lite:generateContent") and server._cooldown["gemini-3.0-flash"] > time.time() + 3600
+        assert seen["path"].endswith("gemini-3.5-flash-lite:generateContent") and server._cooldown["gemini-3.8-flash"] > time.time() + 3600
     finally:
         srv.shutdown()
 

@@ -99,21 +99,24 @@ codes). The day's free AI allowance is shared fairly:
   split into **4 batches of 6 hours**.
 - **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`). If it isn't set, YText learns it when a
   model reaches its limit.
-- **Which AI answers:** quality first. Gemini **Flash** (20 a day each), then **Flash-Lite** (500 a day each), then
-  **Gemma 4 31B / 26B** as the large free base (14,400 a day each, but only about 16K tokens a minute, so 2-3 lecture
-  parts a minute each). A busy or used-up model is skipped. Suggested `YTEXT_DAILY_REQUESTS`: 3000.
+- **Which AI answers: quality first.** Only Google's strongest free text models are used, best first: Gemini
+  **3.8 Flash, 3.6 Flash, 3 Flash** (20 a day each) and **3.5 Flash-Lite, 3.1 Flash-Lite** (500 a day each): 1,060 a
+  day in all, so `YTEXT_DAILY_REQUESTS` = 1000. Gemma, older and preview-only models are not used
+  (`YTEXT_MODELS` can set your own list). YText measures each model's **quality**: the share of its answers that were
+  right first time (correct language, complete, no repair needed) over 7 days. A model below **95%** (after 20 answers)
+  is set aside automatically. Every answer is also checked: a wrong-language or incomplete answer is never shown.
 - Each user's **share per batch** = D ÷ 4 ÷ users who used YText in the last 7 days. What the group leaves unused **carries over** to the next batch,
   shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
   first-come (within that cap), since Google resets afterwards. The day never goes above D.
 - About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
-- Example, 20 users and `YTEXT_DAILY_REQUESTS` = 3000 (D = 2700): 33 requests (≈ 4.7 hours of lecture) per person
-  per batch, more with carry-over.
+- Example, 20 users and `YTEXT_DAILY_REQUESTS` = 1000 (D = 900): 11 requests (≈ 1.6 hours of lecture) per person
+  per batch, ≈ 6.4 hours a day, more with carry-over and when fewer people use YText.
 
 **Set up (once):**
 1. **Free database** so codes and counts survive the free server's sleep: create a free Postgres database (for
    example at https://neon.tech), copy its connection string (`postgresql://…`), and add it on Render as
    `DATABASE_URL`.
-2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `3000`.
+2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `1000`.
 3. Open `https://<your-server>/admin.html` with the owner password to see seats, each batch and everyone's use,
    and to turn users off. You can also create codes there yourself.
 

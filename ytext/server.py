@@ -336,16 +336,57 @@ def pick_gemini_model(models: list[dict]) -> str:
     return order[0]
 
 
+# Quality first: only Google's strongest free text models are used, best first (the free-tier limits in AI Studio:
+# Flash 20 a day each, Flash-Lite 500 a day each). Gemma, older and preview-only models are left out.
+QUALITY_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash", "gemini-3-flash-preview",
+                  "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+MIN_QUALITY = 0.95     # a model whose answers pass YText's checks less often than this is set aside ...
+MIN_ANSWERS = 20       # ... once it has given this many answers in the last QUALITY_DAYS days
+QUALITY_DAYS = 7
+
+
 def gemini_models() -> list[str]:
+    """The models YText may use, in order: YTEXT_MODELS (comma separated) or QUALITY_MODELS, as far as the key has them."""
     global _gemini_models
     if os.environ.get("YTEXT_GEMINI_MODEL"):
         return [os.environ["YTEXT_GEMINI_MODEL"]]
     if _gemini_models is None:
-        order = order_gemini_models(_gemini("models?pageSize=200").get("models", []))
+        wanted = [m.strip() for m in os.environ.get("YTEXT_MODELS", "").split(",") if m.strip()] or QUALITY_MODELS
+        listed = {m["name"].split("/", 1)[-1] for m in _gemini("models?pageSize=200").get("models", [])
+                  if "generateContent" in m.get("supportedGenerationMethods", [])}
+        order = [m for m in wanted if m in listed]
+        if "gemini-3-flash" in order and "gemini-3-flash-preview" in order:
+            order.remove("gemini-3-flash-preview")  # the same model under two names
         if not order:
-            raise HTTPException(502, "No Gemini text model is available to this key.")
+            raise HTTPException(502, "None of YText's quality models is available to this Gemini key.")
         _gemini_models = order
     return _gemini_models
+
+
+def model_quality() -> dict:
+    """model -> (answers, good) over the last QUALITY_DAYS days."""
+    since = (datetime.now(PACIFIC).date() - timedelta(days=QUALITY_DAYS - 1)).isoformat()
+    try:
+        return quota().store.quality(since)
+    except Exception:
+        return {}
+
+
+def below_quality(model: str, q: dict) -> bool:
+    answers, good = q.get(model, (0, 0))
+    return answers >= MIN_ANSWERS and good / answers < MIN_QUALITY
+
+
+def record_quality(model: Optional[str], good: bool) -> None:
+    if not model:
+        return
+    try:
+        quota().store.add_quality(day_info()["day"], model, good)
+    except Exception:
+        pass
+
+
+_last_model = threading.local()
 
 
 # ------------------------------------------------------------------ usage (shown live in the app)
@@ -394,6 +435,7 @@ class Usage:
 
     def report(self, names: list) -> dict:
         now = time.time()
+        qual = model_quality()
         with self.lock:
             rows = []
             for n in names:
@@ -402,6 +444,10 @@ class Usage:
                 r["name"] = n
                 r["state"] = "ok" if until <= now else ("busy" if until - now <= 120 else "used_up")
                 r["available_again"] = until if until > now else None
+                answers, good = qual.get(n, (0, 0))
+                r["quality"] = round(100 * good / answers) if answers else None
+                r["quality_answers"] = answers
+                r["set_aside"] = below_quality(n, qual)
                 rows.append(r)
         return {"models": rows, "counting_since": self.started, "reset_at": next_reset(now), "now": now}
 
@@ -458,7 +504,11 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
     for model in out:  # saved from before a restart
         _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
     daily_only, data = True, None
-    for model in gemini_models():
+    models = gemini_models()
+    q = model_quality()
+    good_models = [m for m in models if not below_quality(m, q)]
+    _last_model.name = None
+    for model in good_models or models:  # if every model fell below 95%, still answer with the best of them
         if _cooldown.get(model, 0) > now:
             continue
         if time.time() > deadline:
@@ -477,11 +527,13 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
             if not text.strip():
                 continue  # empty answer: next model
             if accept is not None and not accept(text):
+                record_quality(model, False)
                 rejected += 1
                 _cooldown[model] = max(_cooldown.get(model, 0), time.time() + 30)  # let another model go first next time
                 if rejected >= 3:
                     break
                 continue
+            _last_model.name = model  # its quality is recorded once any repair is known
             return text
         except GeminiQuota as q:
             _cooldown[model] = next_reset(now) if q.daily else now + 60
@@ -573,8 +625,14 @@ def run_task(req: "TaskReq", prompt: str) -> dict:
     try:
         started = time.time()
         text = ask_ai(prompt, accept=answer_check(req))
+        model = getattr(_last_model, "name", None)
+        repaired = False
         if req.task != "readable":
-            text = repair_leftovers(req, langcheck.tidy(text), started)
+            tidy = langcheck.tidy(text)
+            fixed = repair_leftovers(req, tidy, started)
+            repaired = fixed != text
+            text = fixed
+        record_quality(model, not repaired)
         return {"text": text}
     except WrongAnswer:
         raise HTTPException(503, "busy")  # the app waits quietly and asks again; other models go first then
