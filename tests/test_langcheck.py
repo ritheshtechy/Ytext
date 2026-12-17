@@ -63,3 +63,20 @@ def test_no_line_left_in_the_original_language():
 
 def test_tidy_removes_copied_brackets_only():
     assert L.tidy("ஒரு ⟦Startup Founder⟧-ம் ⟦3⟧முக்கிய⟦/3⟧") == "ஒரு Startup Founder-ம் ⟦3⟧முக்கிய⟦/3⟧"
+
+
+def test_leftover_words_are_repaired(fake_gemini):
+    replies, sent = fake_gemini
+    ok = lambda t: {"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}]}
+    leaky = "## " + TA + "\n- இവിടത്തെ குடிமக்கள் " + TA + " കൂടിയാണ്"
+    clean = "## " + TA + "\n- இங்கிருந்த குடிமக்கள் " + TA + " கூட"
+    assert L.leftover_words(leaky, ML, "Tamil") == ["இവിടത്തെ", "കൂടിയാണ്"]
+    assert L.leftover_words(clean, ML, "Tamil") == []
+    replies["gemini-3.0-flash"] = [ok(leaky), ok(clean)]       # 2nd call: the repair
+    c = TestClient(server.app)
+    r = c.post("/api/task", json={"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML})
+    assert r.json()["text"] == clean and len(sent) == 2
+    # a repair that loses lines or doesn't help is ignored
+    sent.clear()
+    replies["gemini-3.0-flash"] = [ok(leaky), ok(TA)]
+    assert c.post("/api/task", json={"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML}).json()["text"] == leaky

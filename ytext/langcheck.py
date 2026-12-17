@@ -134,6 +134,20 @@ def check_translation(target: str, answer: str, source: str = "") -> bool:
     return True
 
 
+def leftover_words(answer: str, source: str, target: str) -> list[str]:
+    """Words of the answer still written in the source's script (e.g. a Malayalam word inside a Tamil translation)."""
+    src, share = dominant(source)
+    script = language_script(target)
+    if not src or share < 0.6 or src == script or src in ALSO.get(script or "", ()):
+        return []
+    words = []
+    for w in re.findall(r"[\w\u0900-\u0DFF]+", re.sub(r"⟦/?\d*⟧", " ", answer)):
+        c, n = counts(w)
+        if n >= 2 and c.get(src, 0) >= 2 and w not in words:
+            words.append(w)
+    return words
+
+
 def tidy(text: str) -> str:
     """Remove brackets a model copied from YText's highlight markers (⟦word⟧), keeping real markers (⟦3⟧ ⟦/3⟧)."""
     import re as _re

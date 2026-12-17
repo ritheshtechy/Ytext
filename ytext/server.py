@@ -534,10 +534,32 @@ def answer_check(req: "TaskReq"):
     return lambda out: langcheck.check_translation(to, out, req.text)
 
 
+def repair_leftovers(req: "TaskReq", text: str) -> str:
+    """Free models sometimes leave a few words in the original language (close languages like Malayalam and Tamil).
+    Ask once more to translate just those words; keep the repair only if it is better."""
+    to = req.to.strip()
+    left = langcheck.leftover_words(text, req.text, to)
+    if not left:
+        return text
+    fix = f"""This {to} text still has some words in the original language instead of {to}: {", ".join(left[:40])}
+Rewrite the text with those words translated into {to}. Change nothing else: keep every line in its place, the "## ", "### ", "- " and "  - " at the start of lines, any number and "|" at the start of lines, and any markers like ⟦3⟧ and ⟦/3⟧. Reply with only the corrected text.
+
+{text}"""
+    try:
+        fixed = langcheck.tidy(ask_ai(fix, accept=answer_check(req)))
+    except Exception:
+        return text
+    still = langcheck.leftover_words(fixed, req.text, to)
+    same_shape = fixed.count("\n") >= 0.8 * text.count("\n")
+    return fixed if len(still) < len(left) and same_shape else text
+
+
 def run_task(req: "TaskReq", prompt: str) -> dict:
     try:
         text = ask_ai(prompt, accept=answer_check(req))
-        return {"text": langcheck.tidy(text) if req.task != "readable" else text}
+        if req.task != "readable":
+            text = repair_leftovers(req, langcheck.tidy(text))
+        return {"text": text}
     except WrongAnswer:
         what = f"a correct {req.to.strip()} translation" if req.task != "readable" else "complete notes in the video's language"
         raise HTTPException(422, f"The AI couldn't write {what} right now. Please try again in a few minutes.")
