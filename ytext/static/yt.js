@@ -24,7 +24,7 @@
     let r;
     try {
       r = await H.request({ url, method: opt.method || "GET", headers, data, responseType: "text",
-        connectTimeout: 20000, readTimeout: 120000 });
+        connectTimeout: 20000, readTimeout: 240000 }); // the server may try several AI models (up to ~3 minutes)
     } catch (e) {
       const err = new TypeError("Network request failed: " + ((e && (e.message || e.code)) || e));
       err.native = true;

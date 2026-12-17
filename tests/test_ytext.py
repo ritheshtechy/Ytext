@@ -413,3 +413,16 @@ def test_used_up_models_are_remembered_across_restarts(fake_gemini, monkeypatch)
     sent.clear()
     assert c.post("/api/task", json=body).json()["text"] == "b"
     assert sent == ["gemini-3.0-flash-lite"]   # Flash wasn't tried again
+
+
+def test_a_stalled_model_does_not_keep_the_user_waiting(fake_gemini, monkeypatch):
+    replies, sent = fake_gemini
+    clock = [1000.0]
+    monkeypatch.setattr(server.time, "time", lambda: clock[0])
+
+    def slow(*a, **k):
+        clock[0] += 200  # this model took longer than a whole job may take
+        raise server.GeminiBusy()
+    monkeypatch.setattr(server, "_gemini", slow)
+    r = TestClient(server.app).post("/api/task", json={"task": "readable", "text": "um hello"})
+    assert r.status_code == 503  # the app waits quietly and tries again; the next model wasn't kept waiting for

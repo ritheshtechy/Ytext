@@ -263,7 +263,7 @@ class ModelRefused(Exception):
     """This model can't take the request (for example a setting it doesn't support): try the next model."""
 
 
-def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
+def _gemini(path: str, body: Optional[dict] = None, timeout: int = 90) -> dict:
     import json
     import urllib.error
     import urllib.request
@@ -410,6 +410,7 @@ usage = Usage()
 
 
 _out_today: dict = {"day": None, "models": set()}
+TASK_SECONDS = 170  # longest one AI job may take on the server
 
 
 def used_up_today() -> set:
@@ -451,6 +452,7 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
     """The best available model answers. With `accept`, an answer that fails the check (wrong language, far too
     short) is thrown away and the next model tries, up to 3 answers."""
     now = time.time()
+    deadline = now + TASK_SECONDS  # a stalled model must not keep the user waiting: give up and let the app retry
     rejected = 0
     out = used_up_today()
     for model in out:  # saved from before a restart
@@ -459,6 +461,8 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
     for model in gemini_models():
         if _cooldown.get(model, 0) > now:
             continue
+        if time.time() > deadline:
+            break
         try:
             data = _gemini(f"models/{model}:generateContent", {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -534,12 +538,12 @@ def answer_check(req: "TaskReq"):
     return lambda out: langcheck.check_translation(to, out, req.text)
 
 
-def repair_leftovers(req: "TaskReq", text: str) -> str:
+def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
     """Free models sometimes leave a few words in the original language (close languages like Malayalam and Tamil).
     Ask once more to translate just those words; keep the repair only if it is better."""
     to = req.to.strip()
     left = langcheck.leftover_words(text, req.text, to)
-    if not left:
+    if not left or time.time() - started > 110:  # no time left for a repair: the translation is still usable
         return text
     fix = f"""This {to} text still has some words in the original language instead of {to}: {", ".join(left[:40])}
 Rewrite the text with those words translated into {to}. Change nothing else: keep every line in its place, the "## ", "### ", "- " and "  - " at the start of lines, any number and "|" at the start of lines, and any markers like ⟦3⟧ and ⟦/3⟧. Reply with only the corrected text.
@@ -556,9 +560,10 @@ Rewrite the text with those words translated into {to}. Change nothing else: kee
 
 def run_task(req: "TaskReq", prompt: str) -> dict:
     try:
+        started = time.time()
         text = ask_ai(prompt, accept=answer_check(req))
         if req.task != "readable":
-            text = repair_leftovers(req, langcheck.tidy(text))
+            text = repair_leftovers(req, langcheck.tidy(text), started)
         return {"text": text}
     except WrongAnswer:
         what = f"a correct {req.to.strip()} translation" if req.task != "readable" else "complete notes in the video's language"
