@@ -9,7 +9,8 @@ The YText page (`ytext/static/`) packed as an Android app with [Capacitor](https
 - **AI mode and translation** go to your YText server (see "Put YText online" in the main README). The Claude key
   stays on the server and is never inside the app. Users enter the server address, and the access code if
   you set one, under **Settings**. You can also build the address in (below).
-- **PDFs** open Android's share menu: save to Files or Drive, or send them anywhere.
+- **PDFs** are saved in the phone's **Download/YText** folder (Open and Share buttons appear). Android 10+ needs
+  no permission; Android 8–9 ask once for storage permission.
 - Reading, notes and the library work offline.
 
 ## Build

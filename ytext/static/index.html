@@ -56,6 +56,7 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 .empty{color:var(--mut)}
 #status{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--rule);display:none}
 #status .w{padding-top:10px;padding-bottom:10px;font-size:15px}
+#sAct{display:inline-flex;gap:8px;margin-left:10px;vertical-align:middle;flex-wrap:wrap}#sAct button{min-height:40px;padding:0 14px}
 #status.err{background:light-dark(#fdecea,#3a1513)}
 .bar{height:5px;background:var(--rule);border-radius:3px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--teal);transition:width .3s}
 #reader{padding:22px 0 80px}
@@ -115,7 +116,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <button class="hb" id="setBtn" hidden>Settings</button>
 <button class="hb" id="libBtn">Library</button>
 </div></header>
-<div id="status" role="status"><div class="w"><span id="smsg"></span><div class="bar"><i id="sbar"></i></div></div></div>
+<div id="status" role="status"><div class="w"><span id="smsg"></span><span id="sAct"></span><div class="bar"><i id="sbar"></i></div></div></div>
 
 <section id="start">
 <div class="hero"><div class="w">
@@ -213,7 +214,7 @@ let mode=null,sample=null,downloads=null; // mode: 'server' | 'preview'
 let doc=null,view='read',lang='orig',busy=false;
 
 // ---------------------------------------------------------------- status
-function status(msg,p,err){const s=$('status');s.style.display=msg?'block':'none';s.classList.toggle('err',!!err);$('smsg').textContent=msg||'';if(p!=null)$('sbar').style.width=Math.round(p*100)+'%';$('sbar').parentNode.hidden=p==null}
+function status(msg,p,err,actions){const sa=$('sAct');sa.textContent='';for(const a of actions||[]){const b=document.createElement('button');b.textContent=a.label;if(a.primary)b.className='p';b.onclick=a.fn;sa.append(b)}const s=$('status');s.style.display=msg?'block':'none';s.classList.toggle('err',!!err);$('smsg').textContent=msg||'';if(p!=null)$('sbar').style.width=Math.round(p*100)+'%';$('sbar').parentNode.hidden=p==null}
 const busyOn=b=>{busy=b;for(const id of ['takeBtn','sampleBtn','vRead','vAI','lang','pdfBtn'])$(id).disabled=b};
 
 // ---------------------------------------------------------------- AI
@@ -693,11 +694,17 @@ $('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!
   if(v&&!/^https:\/\//.test(v)&&!/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)/.test(v)){$('setMsg').textContent='Use an https:// address (or a home-network address).';return}
   store.set('ytext:server',v);const c=$('acode').value.trim();if(c)store.set('ytext:code',c);else store.del('ytext:code');$('setMsg').textContent='Saved.';setTimeout(()=>{$('settings').hidden=true},700)};
 async function saveInApp(blob,name){
-  const {Filesystem,Share}=P();
+  const {Filesystem,Share,Downloads}=P();
   const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
-  const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:b64,directory:'CACHE'});
-  try{await Share.share({title:name,files:[f.uri],dialogTitle:'Save or send your PDF'});status('PDF ready: choose where to save or send it.',null)}
-  catch(e){if(!/cancel/i.test(e.message||''))status('Couldn\'t open the share menu: '+(e.message||e),null,true);else status('')}
+  const share=async()=>{  // send it somewhere (WhatsApp, Drive…) through Android's share menu
+    try{const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:b64,directory:'CACHE'});await Share.share({title:name,files:[f.uri],dialogTitle:'Send your PDF'})}
+    catch(e){if(!/cancel/i.test(e.message||''))status('Couldn\'t open the share menu: '+(e.message||e),null,true)}};
+  if(!Downloads){await share();return}  // an older app build without the Downloads part
+  try{
+    const r=await Downloads.save({filename:name,data:b64,mime:'application/pdf'});
+    const open=async()=>{try{await Downloads.open({uri:r.uri,mime:'application/pdf'})}catch(e){status(e.message||String(e),null,true)}};
+    status(`PDF saved in your phone's ${r.folder} folder: ${r.name}`,null,false,[{label:'Open',fn:open,primary:true},{label:'Share',fn:share}]);
+  }catch(e){status((e.message||String(e))+' You can still send it:',null,true,[{label:'Share',fn:share}])}
 }
 function sharedLink(text){if(!text)return;const id=YT.videoId(text);if(!id){status('That shared item isn\'t a YouTube video link.',null,true);return}
   $('link').value='https://www.youtube.com/watch?v='+id;showStart();if(!busy)take()}
