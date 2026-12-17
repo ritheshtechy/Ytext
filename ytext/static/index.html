@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YText</title>
+<meta name="claude:search" content="YText turns a YouTube video's transcript into study notes. Read the original transcript read-only with timings, or switch to AI mode for clean flowing text you can highlight, annotate, edit and download as a PDF, and translate either view into any language. A saved library keeps videos for reading offline, like a reading app or note-taking tool for lectures.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mut:light-dark(#5b636b,#97a5a7);--rule:light-dark(#dde2e5,#223033);--teal:light-dark(#0b5d63,#4fb8bf);--tealbg:#0b5d63;--card:light-dark(#f5f8f8,#122023);--fs:19px;
+--h1:light-dark(#ffe27a,#7a6410);--h2:light-dark(#b6efc6,#1f6a3a);--h3:light-dark(#ffc4d8,#7a2546)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0}
+a{color:var(--teal)}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:var(--tealbg);color:#fff}
+header .w{display:flex;align-items:center;gap:12px;min-height:60px}
+.logo{font:700 24px "Libre Caslon Text",serif;letter-spacing:-.5px;color:#fff;text-decoration:none;cursor:pointer;background:none;border:0;padding:0}
+.logo b{display:inline-block;background:#fff;color:var(--tealbg);border-radius:6px;padding:0 6px;margin-right:2px}
+header .sp{flex:1}
+header button.hb{background:transparent;color:#fff;border:1px solid #ffffff66}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--teal);background:var(--bg);color:var(--teal);font-weight:600;cursor:pointer}
+button.p{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,mark:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+input[type=text],input[type=url],select,textarea{min-height:48px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);padding:10px 12px;font-size:16px;width:100%}
+.hero{background:var(--tealbg);color:#fff;padding:36px 0 44px}
+.hero h1{font-size:clamp(32px,5.4vw,52px);line-height:1.05;max-width:16ch}
+.hero p{max-width:60ch;opacity:.9;margin:14px 0 22px;font-size:17px}
+.take{display:flex;gap:10px;flex-wrap:wrap;max-width:760px}
+.take input{flex:1 1 320px;border:0;color:#14161a;background:#fff;font-size:17px;min-height:54px}
+.take button{min-height:54px;background:#fff;color:#0b5d63;border:0;padding:0 22px;font-size:16px}
+.hero .note{font-size:14px;opacity:.85;margin:12px 0 0}
+.paste{margin-top:18px;max-width:760px}
+.paste textarea{min-height:150px;border:0;color:#14161a;background:#fff;font-size:15px}
+.paste .row button{background:transparent;color:#fff;border:1px solid #ffffffaa}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:28px 0;border-bottom:1px solid var(--rule)}
+.steps div{border-top:3px solid var(--teal);padding-top:10px}.steps b{display:block;font-size:17px}.steps span{color:var(--mut);font-size:15px}
+@media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr)}}
+.lib{padding:28px 0 60px}.lib h2{font-size:28px;margin-bottom:12px}
+.item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.item .t{flex:1 1 260px;font-weight:600}.item .t small{display:block;font-weight:400;color:var(--mut)}
+.empty{color:var(--mut)}
+#status{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--rule);display:none}
+#status .w{padding-top:10px;padding-bottom:10px;font-size:15px}
+#status.err{background:light-dark(#fdecea,#3a1513)}
+.bar{height:5px;background:var(--rule);border-radius:3px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--teal);transition:width .3s}
+#reader{padding:22px 0 80px}
+.rtop h1{font-size:clamp(26px,4vw,40px);margin-bottom:6px}
+.meta{color:var(--mut);font-size:14px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 0;padding:12px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--bg);z-index:10}
+.seg{display:inline-flex;border:1px solid var(--teal);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-width:110px}
+.seg button[aria-pressed=true]{background:var(--teal);color:var(--bg)}
+.tools select{width:auto;min-height:44px}
+.tools .sp{flex:1}
+.fs button{min-width:44px;padding:0}
+#other{width:170px;min-height:44px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;margin-top:22px}
+@media(max-width:1000px){.layout{grid-template-columns:minmax(0,1fr)}}
+.col{max-width:760px}
+.lines .l{display:grid;grid-template-columns:62px minmax(0,1fr);gap:12px;padding:6px 0;font-size:calc(var(--fs) - 2px);line-height:1.55}
+.lines .l a,.lines .l span.tm{font:500 14px Inter,sans-serif;color:var(--mut);text-decoration:none;padding-top:3px;font-variant-numeric:tabular-nums}
+.lines .l a:hover{color:var(--teal)}
+.ro{font-size:13px;color:var(--mut);margin:0 0 10px}
+#article{font:var(--fs)/1.7 "Libre Caslon Text",Georgia,serif;outline:none}
+#article h2{font-size:calc(var(--fs) + 7px);margin:34px 0 12px;line-height:1.2}
+#article .sec:first-child h2{margin-top:6px}
+#article p{margin:0 0 1em}
+#article[contenteditable=true]{background:var(--card);border-radius:8px;padding:6px 14px;box-shadow:0 0 0 2px var(--teal)}
+mark{color:inherit;border-radius:3px;padding:0 1px;cursor:pointer;background:var(--h1)}
+mark.c2{background:var(--h2)}mark.c3{background:var(--h3)}
+mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--teal);vertical-align:super;margin-left:3px}
+.notes h3{font-size:22px;margin-bottom:6px}
+.notes{position:sticky;top:90px;align-self:start;max-height:calc(100vh - 110px);overflow:auto}
+@media(max-width:1000px){.notes{position:static;max-height:none;border-top:1px solid var(--rule);padding-top:18px}}
+.nc{border-left:4px solid var(--h1);padding:8px 10px;margin:10px 0;background:var(--card);border-radius:0 8px 8px 0;cursor:pointer;font-size:14px}
+.nc.c2{border-color:var(--h2)}.nc.c3{border-color:var(--h3)}
+.nc q{display:block;font-family:"Libre Caslon Text",serif;font-size:15px}.nc p{margin:6px 0 0;color:var(--mut)}
+.hint{font-size:14px;color:var(--mut)}
+.float{position:fixed;z-index:50;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px;display:none;gap:6px;align-items:center;box-shadow:0 6px 24px #0004}
+.float button{min-height:40px;border:0;background:transparent;color:var(--bg);padding:0 10px}
+.dot{width:40px;height:40px;border-radius:50%!important;padding:0!important;border:2px solid transparent!important}
+.dot.c1{background:#ffe27a!important}.dot.c2{background:#b6efc6!important}.dot.c3{background:#ffc4d8!important}
+.dot[aria-pressed=true]{border-color:var(--teal)!important}
+#pop{position:fixed;z-index:60;width:min(340px,calc(100vw - 24px));background:var(--bg);border:1px solid var(--rule);border-radius:12px;padding:12px;box-shadow:0 10px 32px #0005;display:none}
+#pop textarea{min-height:96px;font-size:16px;resize:vertical}
+#pop q{display:block;font:15px/1.4 "Libre Caslon Text",serif;margin-bottom:8px;max-height:4.2em;overflow:hidden}
+#pop .row{justify-content:space-between}
+.pdf{width:720px;background:#fff;color:#111;font:15px/1.65 Georgia,"Libre Caslon Text",serif;padding:0 4px}
+.pdf h1{font-size:26px;margin:0 0 4px}.pdf .src{font:12px Inter,sans-serif;color:#555;margin-bottom:18px;word-break:break-all}
+.pdf h2{font-size:19px;margin:18px 0 8px}.pdf p{margin:0 0 10px}
+.pdf mark{background:#ffe27a;color:#111}.pdf mark.c2{background:#b6efc6}.pdf mark.c3{background:#ffc4d8}.pdf mark::after{content:none}
+.pdf sup{font:600 10px Inter,sans-serif;color:#0b5d63}
+.pdf .nl{border-left:3px solid #0b5d63;padding:4px 10px;margin:0 0 10px}.pdf .nl q{display:block;font-style:italic}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+@media(max-width:600px){.seg button{min-width:0}.tools{gap:8px;position:static}.hero{padding:26px 0 32px}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<button class="logo" id="home" aria-label="YText home"><b>Y</b>Text</button>
+<span class="sp"></span>
+<button class="hb" id="libBtn">Library</button>
+</div></header>
+<div id="status" role="status"><div class="w"><span id="smsg"></span><div class="bar"><i id="sbar"></i></div></div></div>
+
+<section id="start">
+<div class="hero"><div class="w">
+<h1>Turn any YouTube lesson into notes you can read anywhere</h1>
+<p>Paste the video link and take the transcript. Read it as it was spoken, or switch on AI mode for clean text you can highlight, annotate, translate and save as a PDF.</p>
+<form class="take" id="takeForm">
+<input id="link" type="url" placeholder="Paste a YouTube link — https://youtu.be/…" aria-label="YouTube link" autocomplete="off">
+<button type="submit" id="takeBtn">Take transcript</button>
+</form>
+<div id="previewBox" hidden>
+<p class="note">You're using the online preview, which can't fetch from YouTube itself. Paste the transcript instead: on the video page, click <b>…more</b> → <b>Show transcript</b>, then copy all the lines. The full YText app fetches it from the link for you.</p>
+<div class="paste"><textarea id="pasteTx" aria-label="Transcript" placeholder="0:00&#10;hi everyone today we're going to…&#10;0:06&#10;…"></textarea>
+<div class="row"><button id="usePaste">Use this transcript</button><button id="sampleBtn">Try a sample lecture</button></div></div>
+</div>
+</div></div>
+<div class="w">
+<div class="steps">
+<div><b>1 · Take transcript</b><span>From the video's captions, in seconds.</span></div>
+<div><b>2 · Read or use AI mode</b><span>Original with timings, or clean text with headings.</span></div>
+<div><b>3 · Mark, translate, download</b><span>Highlights and notes go into your PDF.</span></div>
+</div>
+<div class="lib"><h2>Your library</h2><p class="hint">Saved on this device, so you can keep reading without internet.</p><div id="libList"></div></div>
+</div>
+</section>
+
+<section id="reader" hidden><div class="w">
+<div class="rtop"><h1 id="rTitle"></h1><div class="meta" id="rMeta"></div></div>
+<div class="tools">
+<div class="seg" role="group" aria-label="View">
+<button id="vRead" aria-pressed="true">Readable</button>
+<button id="vAI" aria-pressed="false">AI mode</button>
+</div>
+<select id="lang" aria-label="Language"></select>
+<input id="other" type="text" placeholder="Type any language" hidden aria-label="Other language">
+<span class="sp"></span>
+<span class="fs"><button id="fsm" aria-label="Smaller text">A−</button> <button id="fsp" aria-label="Larger text">A+</button></span>
+<button id="editBtn" hidden aria-pressed="false">Edit text</button>
+<button id="pdfBtn" class="p" hidden>Download PDF</button>
+</div>
+<div class="layout">
+<div class="col">
+<div id="readPane"><p class="ro">Original transcript · read only</p><div class="lines" id="lines"></div></div>
+<div id="aiPane" hidden>
+<p class="hint" id="aiHint">Select any words to highlight them or add a note.</p>
+<div id="article"></div>
+</div>
+</div>
+<aside class="notes" id="notes" hidden><h3>My notes</h3><div id="noteList"></div></aside>
+</div>
+</div></section>
+
+<div class="float" id="float" role="toolbar" aria-label="Highlight">
+<button class="dot c1" data-c="1" aria-label="Yellow highlight"></button>
+<button class="dot c2" data-c="2" aria-label="Green highlight"></button>
+<button class="dot c3" data-c="3" aria-label="Pink highlight"></button>
+<button id="fNote">+ Note</button>
+</div>
+<div id="pop" role="dialog" aria-label="Note">
+<q id="popQ"></q>
+<textarea id="popTx" placeholder="Write a note…" aria-label="Note text"></textarea>
+<div class="row"><span><button class="dot c1" data-pc="1" aria-label="Yellow"></button> <button class="dot c2" data-pc="2" aria-label="Green"></button> <button class="dot c3" data-pc="3" aria-label="Pink"></button></span>
+<span><button id="popDel">Remove</button> <button id="popOk" class="p">Done</button></span></div>
+</div>
+
+<script src="vendor/html2pdf.bundle.min.js" defer></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const fmt=t=>{t=Math.max(0,Math.floor(t||0));const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')};
+const LANGS=['English','Hindi','Tamil','Telugu','Kannada','Malayalam','Marathi','Bengali','Gujarati','Punjabi','Urdu','Odia','Spanish','French','German','Portuguese','Italian','Arabic','Russian','Turkish','Indonesian','Vietnamese','Thai','Chinese (Simplified)','Japanese','Korean'];
+
+let mode=null,sample=null,downloads=null; // mode: 'server' | 'preview'
+let doc=null,view='read',lang='orig',busy=false;
+
+// ---------------------------------------------------------------- status
+function status(msg,p,err){const s=$('status');s.style.display=msg?'block':'none';s.classList.toggle('err',!!err);$('smsg').textContent=msg||'';if(p!=null)$('sbar').style.width=Math.round(p*100)+'%';$('sbar').parentNode.hidden=p==null}
+const busyOn=b=>{busy=b;for(const id of ['takeBtn','usePaste','sampleBtn','vRead','vAI','lang','pdfBtn'])$(id).disabled=b};
+
+// ---------------------------------------------------------------- AI
+async function ai(prompt){
+  if(mode==='server'){
+    const r=await fetch('api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,max_tokens:32000})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
+    return j.text;
+  }
+  if(!sample)throw new Error('AI is not available in this view.');
+  try{return (await sample(prompt,{modelTier:'default'})).text}
+  catch(e){throw new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'))}
+}
+async function pool(items,fn,n,onDone){const out=new Array(items.length);let i=0,done=0;
+  await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k);done++;onDone&&onDone(done,items.length,out)}}));return out}
+async function retry(fn){try{return await fn()}catch(e){await new Promise(r=>setTimeout(r,1500));return fn()}}
+
+// raw transcript -> clean article
+function chunkText(lines,limit){const c=[];let cur='';for(const l of lines){if(cur.length+l.length>limit&&cur){c.push(cur);cur=''}cur+=(cur?' ':'')+l}if(cur)c.push(cur);return c}
+function parseArticle(text){
+  const secs=[];let cur=null;
+  for(const block of text.replace(/\[\[TRUNCATED\]\]/g,'').replace(/\r/g,'').split(/\n\s*\n/)){
+    for(const raw of block.split('\n')){
+      const line=raw.trim();if(!line)continue;
+      const h=line.match(/^#{1,4}\s+(.*)$/);
+      if(h){cur={h:h[1].replace(/\*\*/g,'').trim(),ps:[]};secs.push(cur);continue}
+      if(!cur){cur={h:'',ps:[]};secs.push(cur)}
+      const runs=markRuns(line.replace(/\*\*(.+?)\*\*/g,'$1'));
+      // lines of one block belong to the same paragraph
+      if(cur._open&&cur.ps.length)cur.ps[cur.ps.length-1].push({t:' '},...runs);else cur.ps.push(runs);
+      cur._open=true;
+    }
+    if(cur)cur._open=false;
+  }
+  for(const s of secs)delete s._open;
+  return secs.filter(s=>s.h||s.ps.length).map(s=>({h:s.h,ps:s.ps.map(merge)}));
+}
+function markRuns(s){const out=[];const re=/⟦(\d+)⟧([\s\S]*?)⟦\/\1⟧/g;let last=0,m;while(m=re.exec(s)){if(m.index>last)out.push({t:s.slice(last,m.index)});out.push({t:m[2],m:+m[1]});last=re.lastIndex}if(last<s.length)out.push({t:s.slice(last)});return out.map(r=>({...r,t:r.t.replace(/⟦\/?\d+⟧/g,'')})).filter(r=>r.t)}
+function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&&!p.m&&!r.m)p.t+=r.t;else o.push({...r})}return o}
+
+async function makeAI(){
+  const parts=chunkText(doc.lines.map(l=>l.text),9000);
+  status(`AI mode: writing readable text… (0 of ${parts.length})`,.02);
+  const res=await pool(parts,(txt,i)=>retry(()=>ai(
+`You turn raw YouTube transcripts into clean, readable study text.
+Video title: ${doc.title}
+This is part ${i+1} of ${parts.length} of the raw transcript. Captions may lack punctuation and contain recognition mistakes.
+
+<transcript>
+${txt}
+</transcript>
+
+Rewrite it as clean, readable text:
+- Keep everything that is said, with its meaning, in the same order. Do not summarise, shorten, or add facts.
+- Fix punctuation, capital letters and obvious recognition mistakes. Remove filler words (um, uh, like, you know), false starts and repeated words.
+- No timestamps, no speaker names or labels: write it as flowing text.
+- Use paragraphs of 3 to 6 sentences, separated by a blank line.
+- Put a short heading line starting with "## " wherever a new topic begins${i===0?', including one at the very start':''}.
+- Write in the same language as the transcript.
+Reply with only the rewritten text.`)).catch(e=>'## (Not converted)\n\n'+txt),3,(d,n)=>status(`AI mode: writing readable text… (${d} of ${n})`,.05+.95*d/n));
+  return parseArticle(res.join('\n\n'));
+}
+
+// article <-> marked text (so highlights survive translation)
+const toMarked=secs=>secs.map(s=>(s.h?'## '+s.h+'\n\n':'')+s.ps.map(p=>p.map(r=>r.m?`⟦${r.m}⟧${r.t}⟦/${r.m}⟧`:r.t).join('')).join('\n\n')).join('\n\n');
+async function translateArticle(secs,to){
+  const groups=[];let cur=[],n=0;for(const s of secs){const len=toMarked([s]).length;if(cur.length&&n+len>8000){groups.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)groups.push(cur);
+  status(`Translating to ${to}… (0 of ${groups.length})`,.02);
+  const res=await pool(groups,g=>retry(()=>ai(
+`Translate this study text into ${to}.
+- Keep every line starting with "## " as a heading line (translate the heading words) and keep the blank lines between paragraphs.
+- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
+- Translate everything; do not summarise. Use natural, simple ${to}.
+Reply with only the translation.
+
+${toMarked(g)}`)),3,(d,n)=>status(`Translating to ${to}… (${d} of ${n})`,d/n));
+  return parseArticle(res.join('\n\n'));
+}
+async function translateLines(lines,to){
+  const batches=[];for(let i=0;i<lines.length;i+=120)batches.push(lines.slice(i,i+120).map((l,j)=>({i:i+j,t:l.text})));
+  status(`Translating transcript to ${to}… (0 of ${batches.length})`,.02);
+  const out=lines.map(l=>({...l}));
+  await pool(batches,async b=>{
+    const txt=await retry(()=>ai(`Translate each transcript line into ${to}. Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.\n\n`+b.map(x=>x.i+'|'+x.t).join('\n')));
+    for(const ln of txt.split('\n')){const m=ln.match(/^\s*(\d+)\s*\|\s*(.*)$/);if(m&&out[+m[1]]&&m[2].trim())out[+m[1]].text=m[2].trim()}
+  },3,(d,n)=>status(`Translating transcript to ${to}… (${d} of ${n})`,d/n));
+  return out;
+}
+
+// ---------------------------------------------------------------- transcript input
+function videoId(u){u=(u||'').trim();if(/^[\w-]{11}$/.test(u))return u;try{const x=new URL(/^https?:\/\//.test(u)?u:'https://'+u);const h=x.hostname.replace(/^www\.|^m\./,'');if(h==='youtu.be')return x.pathname.split('/')[1]||null;if(/youtube(-nocookie)?\.com$/.test(h)){if(x.searchParams.get('v'))return x.searchParams.get('v');const p=x.pathname.split('/').filter(Boolean);if(['shorts','embed','live','v'].includes(p[0]))return p[1]||null}}catch(e){}return null}
+function parsePasted(raw){
+  const out=[];let pend=null;
+  for(let l of raw.replace(/\r/g,'').split('\n')){l=l.trim();if(!l)continue;
+    const m=l.match(/^\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*(.*)$/);
+    const t=m?m[1].split(':').map(Number).reduce((a,b)=>a*60+b,0):null;
+    if(m&&!m[2]){pend=t;continue}
+    if(m){out.push({start:t,text:m[2]});pend=null}
+    else if(pend!=null){out.push({start:pend,text:l});pend=null}
+    else out.push({start:null,text:l});
+  }
+  if(out.every(o=>o.start==null)){let t=0;for(const o of out){o.start=Math.round(t);t+=Math.max(2,o.text.split(/\s+/).length/2.6)}}
+  else{let last=0;for(const o of out){if(o.start==null)o.start=last;last=o.start}}
+  return out.filter(o=>o.text&&!/^(transcript|search in video)$/i.test(o.text));
+}
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)};
+
+async function take(){
+  const url=$('link').value.trim();
+  if(mode==='preview'){$('pasteTx').focus();status('In the preview, paste the transcript below the link (the full app fetches it for you).',null);return}
+  if(!videoId(url)){status('That doesn\'t look like a YouTube link.',null,true);return}
+  busyOn(true);status('Taking transcript…',.3);
+  try{
+    const r=await fetch('api/transcript',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
+    openDoc(newDoc({id:j.video_id,url:j.url,title:j.title,language:j.language_name||j.language||'',auto:j.auto_generated,lines:j.lines}));
+    status('');
+  }catch(e){status(e.message,null,true)}
+  finally{busyOn(false)}
+}
+function fromPaste(text,title){
+  const lines=parsePasted(text);
+  if(lines.length<2){status('Paste the transcript first.',null,true);return}
+  const vid=videoId($('link').value);
+  openDoc(newDoc({id:vid||'p'+hash(text),url:vid?'https://www.youtube.com/watch?v='+vid:'',title:title||(vid?'YouTube video '+vid:'Pasted transcript'),language:'',lines}));
+  status('');
+}
+const newDoc=d=>{const old=store.get('ytext:doc:'+d.id);return old&&old.lines.length===d.lines.length?old:{...d,created:Date.now(),tr:{},ai:{},notes:{},next:1}};
+
+// ---------------------------------------------------------------- library
+function saveDoc(){
+  if(!doc)return;
+  const ok=store.set('ytext:doc:'+doc.id,doc);
+  const lib=(store.get('ytext:lib')||[]).filter(x=>x.id!==doc.id);
+  lib.unshift({id:doc.id,title:doc.title,url:doc.url,at:Date.now()});store.set('ytext:lib',lib.slice(0,200));
+  if(!ok)status('This device\'s storage is full, so this video wasn\'t saved. Delete some videos from your library.',null,true);
+}
+function renderLib(){
+  const lib=store.get('ytext:lib')||[];const box=$('libList');box.textContent='';
+  if(!lib.length){const p=document.createElement('p');p.className='empty';p.textContent='Nothing saved yet. Videos you open are kept here.';box.append(p);return}
+  for(const it of lib){
+    const d=store.get('ytext:doc:'+it.id);if(!d)continue;
+    const row=document.createElement('div');row.className='item';
+    const t=document.createElement('div');t.className='t';t.textContent=it.title;
+    const sm=document.createElement('small');const nn=Object.values(d.notes||{}).length;
+    sm.textContent=`${new Date(it.at).toLocaleDateString()} · ${d.lines.length} lines${Object.keys(d.ai||{}).length?' · AI text ready':''}${nn?` · ${nn} highlight${nn>1?'s':''}`:''}`;t.append(sm);
+    const o=document.createElement('button');o.textContent='Open';o.onclick=()=>openDoc(d);
+    const x=document.createElement('button');x.textContent='Delete';x.onclick=()=>{if(x.dataset.sure){store.del('ytext:doc:'+it.id);store.set('ytext:lib',(store.get('ytext:lib')||[]).filter(y=>y.id!==it.id));renderLib()}else{x.dataset.sure=1;x.textContent='Tap again to delete'}};
+    row.append(t,o,x);box.append(row);
+  }
+}
+function showStart(){status('');$('reader').hidden=true;$('start').hidden=false;doc=null;hideFloat();renderLib();scrollTo(0,0)}
+
+// ---------------------------------------------------------------- reader
+function openDoc(d){doc=d;view='read';lang='orig';saveDoc();$('start').hidden=true;$('reader').hidden=false;
+  $('rTitle').textContent=d.title;
+  const meta=$('rMeta');meta.textContent='';
+  if(/^https:\/\//.test(d.url)){const a=document.createElement('a');a.href=d.url;a.target='_blank';a.rel='noopener';a.textContent='Watch on YouTube';meta.append(a,' · ')}
+  meta.append(`${d.lines.length} lines · ${fmt(d.lines[d.lines.length-1]?.start)} long${d.language?' · '+d.language:''}${d.auto?' (auto captions)':''}`);
+  fillLang();render();scrollTo(0,0)}
+function fillLang(){const s=$('lang');s.textContent='';
+  const add=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o)};
+  add('orig','Original'+(doc.language?' ('+doc.language+')':''));
+  const done=new Set([...Object.keys(doc.tr),...Object.keys(doc.ai)].filter(k=>k!=='orig'));
+  for(const l of done)if(!LANGS.includes(l))add(l,l);
+  for(const l of LANGS)add(l,l);add('__other','Other language…');s.value=lang;$('other').hidden=true}
+
+async function render(){
+  $('vRead').setAttribute('aria-pressed',view==='read');$('vAI').setAttribute('aria-pressed',view==='ai');
+  $('readPane').hidden=view!=='read';$('aiPane').hidden=view!=='ai';$('notes').hidden=view!=='ai';
+  $('editBtn').hidden=$('pdfBtn').hidden=view!=='ai';hideFloat();
+  if(view==='read'){
+    if(lang!=='orig'&&!doc.tr[lang]){busyOn(true);try{doc.tr[lang]=await translateLines(doc.lines,lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
+    drawLines(lang==='orig'?doc.lines:doc.tr[lang]);
+  }else{
+    if(!doc.ai.orig){busyOn(true);try{doc.ai.orig=await makeAI();saveDoc();status('')}catch(e){status('AI mode failed: '+e.message,null,true);view='read';busyOn(false);return render()}finally{busyOn(false)}}
+    if(lang!=='orig'&&!doc.ai[lang]){busyOn(true);try{doc.ai[lang]=await translateArticle(doc.ai.orig,lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
+    drawArticle();
+  }
+}
+function drawLines(lines){
+  const box=$('lines');box.textContent='';const frag=document.createDocumentFragment();
+  const base=/^https:\/\//.test(doc.url)?doc.url:null;
+  for(const l of lines){const r=document.createElement('div');r.className='l';
+    let tm;if(base){tm=document.createElement('a');tm.href=base+(base.includes('?')?'&':'?')+'t='+Math.floor(l.start)+'s';tm.target='_blank';tm.rel='noopener';tm.title='Play from here on YouTube'}else{tm=document.createElement('span');tm.className='tm'}
+    tm.textContent=fmt(l.start);const tx=document.createElement('span');tx.textContent=l.text;r.append(tm,tx);frag.append(r)}
+  box.append(frag)}
+const secs=()=>doc.ai[lang]||doc.ai.orig;
+function drawArticle(){
+  const art=$('article');art.textContent='';
+  for(const s of secs()){const d=document.createElement('div');d.className='sec';
+    if(s.h){const h=document.createElement('h2');h.textContent=s.h;d.append(h)}
+    for(const p of s.ps){const el=document.createElement('p');
+      for(const r of p){if(r.m){const m=document.createElement('mark');m.dataset.m=r.m;const n=doc.notes[r.m]||{};m.className='c'+(n.c||1)+(n.text?' has':'');m.tabIndex=0;m.textContent=r.t;el.append(m)}else el.append(r.t)}
+      d.append(el)}
+    art.append(d)}
+  drawNotes()}
+function readArticle(){
+  const out=[];
+  for(const sec of $('article').children){const s={h:'',ps:[]};
+    for(const el of sec.children){
+      if(el.tagName==='H2'){if(s.h||s.ps.length){out.push(s);s.h='';s.ps=[]}s.h=el.textContent.trim();continue}
+      const runs=[];
+      const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3)runs.push({t:c.nodeValue});else if(c.tagName==='MARK')runs.push({t:c.textContent,m:+c.dataset.m});else if(c.tagName==='BR')runs.push({t:' '});else walk(c)}};
+      walk(el);const m=merge(runs.filter(r=>r.t));if(m.length&&m.some(r=>r.t.trim()))s.ps.push(m)}
+    if(s.h||s.ps.length)out.push(s)}
+  return out}
+function commit(){doc.ai[lang]=readArticle();const used=new Set();for(const l in doc.ai)for(const s of doc.ai[l])for(const p of s.ps)for(const r of p)if(r.m)used.add(r.m);for(const k in doc.notes)if(!used.has(+k))delete doc.notes[k];saveDoc()}
+function drawNotes(){
+  const box=$('noteList');box.textContent='';const seen=new Set();
+  for(const m of $('article').querySelectorAll('mark')){const id=+m.dataset.m;if(seen.has(id))continue;seen.add(id);
+    const n=doc.notes[id]||{};const q=[...$('article').querySelectorAll(`mark[data-m="${id}"]`)].map(x=>x.textContent).join(' ').replace(/\s+/g,' ').trim();
+    const c=document.createElement('div');c.className='nc c'+(n.c||1);c.tabIndex=0;
+    const qq=document.createElement('q');qq.textContent=q.length>160?q.slice(0,160)+'…':q;c.append(qq);
+    if(n.text){const p=document.createElement('p');p.textContent=n.text;c.append(p)}
+    c.onclick=c.onkeydown=e=>{if(e.type==='keydown'&&e.key!=='Enter')return;m.scrollIntoView({block:'center',behavior:'smooth'});setTimeout(()=>openPop(id),350)};
+    box.append(c)}
+  if(!seen.size){const p=document.createElement('p');p.className='hint';p.textContent='Select words in the text to highlight them or add a note. Notes are included in your PDF.';box.append(p)}
+}
+
+// ---------------------------------------------------------------- highlighting
+let floatRange=null;
+function selRange(){const s=getSelection();if(!s.rangeCount||s.isCollapsed)return null;const r=s.getRangeAt(0);return $('article').contains(r.commonAncestorContainer)&&r.toString().trim()?r:null}
+document.addEventListener('selectionchange',()=>{clearTimeout(selRange.t);selRange.t=setTimeout(()=>{if(view!=='ai'||$('reader').hidden)return;const r=selRange();if(!r){if(!$('float').contains(document.activeElement))hideFloat();return}floatRange=r.cloneRange();const b=r.getBoundingClientRect(),f=$('float');f.style.display='flex';const fw=f.offsetWidth;f.style.left=Math.max(8,Math.min(innerWidth-fw-8,b.left+b.width/2-fw/2))+'px';f.style.top=Math.min(innerHeight-60,b.bottom+10)+'px'},180)});
+function hideFloat(){$('float').style.display='none'}
+function wrap(range,c){
+  const art=$('article');const nodes=[];const tw=document.createTreeWalker(art,NodeFilter.SHOW_TEXT);
+  while(tw.nextNode()){const n=tw.currentNode;if(range.intersectsNode(n)&&n.parentNode.tagName!=='MARK'&&n.parentNode.tagName!=='H2')nodes.push(n)}
+  if(!nodes.length)return null;
+  const id=doc.next++;
+  for(let n of nodes){let s=n===range.startContainer?range.startOffset:0,e=n===range.endContainer?range.endOffset:n.length;if(e<=s)continue;
+    if(e<n.length)n.splitText(e);if(s>0)n=n.splitText(s);const m=document.createElement('mark');m.dataset.m=id;n.parentNode.insertBefore(m,n);m.append(n)}
+  doc.notes[id]={c};return id}
+function mark(c,thenNote){const r=floatRange;hideFloat();if(!r)return;const id=wrap(r,c);getSelection().removeAllRanges();if(!id){status('Select words in the paragraphs (headings can\'t be highlighted).',null);return}commit();drawArticle();if(thenNote)openPop(id)}
+for(const b of $('float').querySelectorAll('.dot')){b.onpointerdown=e=>e.preventDefault();b.onclick=()=>mark(+b.dataset.c)}
+$('fNote').onpointerdown=e=>e.preventDefault();$('fNote').onclick=()=>mark(1,true);
+
+let popId=null;
+function openPop(id){popId=id;const ms=[...$('article').querySelectorAll(`mark[data-m="${id}"]`)];if(!ms.length)return;
+  const n=doc.notes[id]||(doc.notes[id]={c:1});$('popQ').textContent=ms.map(x=>x.textContent).join(' ').replace(/\s+/g,' ').trim();$('popTx').value=n.text||'';
+  for(const d of $('pop').querySelectorAll('[data-pc]'))d.setAttribute('aria-pressed',+d.dataset.pc===(n.c||1));
+  const b=ms[ms.length-1].getBoundingClientRect(),p=$('pop');p.style.display='block';
+  p.style.left=Math.max(12,Math.min(innerWidth-p.offsetWidth-12,b.left))+'px';
+  p.style.top=(b.bottom+p.offsetHeight+12<innerHeight?b.bottom+8:Math.max(12,b.top-p.offsetHeight-8))+'px';
+  $('popTx').focus({preventScroll:true})}
+function closePop(save){if(popId==null)return;if(save){doc.notes[popId].text=$('popTx').value.trim();saveDoc()}$('pop').style.display='none';popId=null;drawArticle()}
+$('popOk').onclick=()=>closePop(true);
+$('popDel').onclick=()=>{const id=popId;for(const m of $('article').querySelectorAll(`mark[data-m="${id}"]`))m.replaceWith(...m.childNodes);$('pop').style.display='none';popId=null;delete doc.notes[id];commit();drawArticle()};
+for(const d of $('pop').querySelectorAll('[data-pc]'))d.onclick=()=>{doc.notes[popId].c=+d.dataset.pc;for(const x of $('pop').querySelectorAll('[data-pc]'))x.setAttribute('aria-pressed',x===d);for(const m of $('article').querySelectorAll(`mark[data-m="${popId}"]`))m.className='c'+d.dataset.pc+(doc.notes[popId].text?' has':'');saveDoc()};
+$('article').addEventListener('click',e=>{const m=e.target.closest('mark');if(m&&$('article').contentEditable!=='true'&&getSelection().isCollapsed)openPop(+m.dataset.m)});
+$('article').addEventListener('keydown',e=>{const m=e.target.closest&&e.target.closest('mark');if(m&&e.key==='Enter'&&$('article').contentEditable!=='true'){e.preventDefault();openPop(+m.dataset.m)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closePop(true);hideFloat()}});
+document.addEventListener('pointerdown',e=>{if(popId!=null&&!$('pop').contains(e.target)&&!e.target.closest('mark'))closePop(true)});
+
+// editing (AI mode only)
+$('editBtn').onclick=()=>{const a=$('article'),on=a.contentEditable!=='true';a.contentEditable=on;$('editBtn').setAttribute('aria-pressed',on);$('editBtn').textContent=on?'Done editing':'Edit text';$('aiHint').textContent=on?'Editing: type to correct the text. Press "Done editing" when finished.':'Select any words to highlight them or add a note.';if(on)a.focus();else{commit();drawArticle()}};
+$('article').addEventListener('input',()=>{clearTimeout(commit.t);commit.t=setTimeout(()=>{doc.ai[lang]=readArticle();saveDoc()},800)});
+$('article').addEventListener('paste',e=>{if($('article').contentEditable!=='true')return;e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||new DataTransfer()).getData('text/plain'))});
+
+// ---------------------------------------------------------------- PDF
+async function pdf(){
+  if(!window.html2pdf){status('The PDF maker is still loading. Try again in a moment.',null,true);return}
+  if($('article').contentEditable==='true')$('editBtn').click();
+  busyOn(true);status('Making your PDF…',.3);
+  try{
+    const ids=new Map();let k=0;
+    const notes=[];const blocks=[];let cur=null,size=0;
+    const nb=()=>{cur=document.createElement('div');cur.className='pdf';blocks.push(cur);size=0};
+    nb();const h=document.createElement('h1');h.textContent=doc.title;cur.append(h);
+    const src=document.createElement('div');src.className='src';src.textContent=(doc.url?doc.url+' · ':'')+(lang==='orig'?'':lang+' · ')+'Notes made with YText · '+new Date().toLocaleDateString();cur.append(src);
+    for(const s of secs()){
+      if(s.h){if(size>4200)nb();const e=document.createElement('h2');e.textContent=s.h;cur.append(e);size+=200}
+      for(const p of s.ps){if(size>5200)nb();const e=document.createElement('p');
+        for(const r of p){if(r.m){const m=document.createElement('mark');const n=doc.notes[r.m]||{};m.className='c'+(n.c||1);m.textContent=r.t;e.append(m);
+            if(n.text&&!ids.has(r.m)){ids.set(r.m,++k);notes.push({k,q:r.t,n:n.text})}
+            if(n.text){const last=p.filter(x=>x.m===r.m).pop();if(last===r){const sp=document.createElement('sup');sp.textContent='['+ids.get(r.m)+']';e.append(sp)}}}
+          else e.append(r.t)}
+        cur.append(e);size+=e.textContent.length}}
+    if(notes.length){nb();const e=document.createElement('h2');e.textContent='My notes';cur.append(e);
+      for(const n of notes){const d=document.createElement('div');d.className='nl';const q=document.createElement('q');q.textContent=`[${n.k}] ${n.q}`;const p=document.createElement('div');p.textContent=n.n;d.append(q,p);cur.append(d)}}
+    const opt={margin:[14,14,16,14],image:{type:'jpeg',quality:.9},html2canvas:{scale:2,backgroundColor:'#ffffff',useCORS:false},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','avoid-all']}};
+    let w=html2pdf().set(opt).from(blocks[0]).toPdf();
+    blocks.slice(1).forEach((b,i)=>{w=w.get('pdf').then(p=>{p.addPage();status(`Making your PDF… (${i+2} of ${blocks.length})`,(i+2)/blocks.length)}).from(b).toContainer().toCanvas().toPdf()});
+    const blob=await w.outputPdf('blob');
+    const name=(doc.title.replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80)||'YText notes')+(lang==='orig'?'':' - '+lang)+'.pdf';
+    if(mode!=='server'&&!downloads){status('Downloading isn\'t available in this view. Open YText in the full app or in claude.ai to save the PDF.',null,true);return}
+    if(mode==='server'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);status('PDF downloaded.',null)}
+    else{try{await downloads.save({filename:name,data:blob});status('PDF saved.',null)}catch(e){status(e.code==='declined'?'Download cancelled.':'Couldn\'t save the PDF here ('+(e.code||e.message)+').',null,e.code!=='declined')}}
+  }catch(e){status('Couldn\'t make the PDF: '+(e.message||e),null,true)}
+  finally{busyOn(false)}
+}
+
+// ---------------------------------------------------------------- wiring
+$('takeForm').onsubmit=e=>{e.preventDefault();take()};
+$('usePaste').onclick=()=>fromPaste($('pasteTx').value);
+$('sampleBtn').onclick=()=>fromPaste(SAMPLE,'Sample lecture: How photosynthesis works');
+$('home').onclick=showStart;$('libBtn').onclick=()=>{showStart();document.querySelector('.lib').scrollIntoView()};
+$('vRead').onclick=()=>{if(busy)return;if($('article').contentEditable==='true')$('editBtn').click();view='read';render()};
+$('vAI').onclick=()=>{if(busy)return;view='ai';render()};
+$('lang').onchange=()=>{const v=$('lang').value;if(v==='__other'){$('other').hidden=false;$('other').focus();return}$('other').hidden=true;if($('article').contentEditable==='true')$('editBtn').click();lang=v;render()};
+$('other').onkeydown=e=>{if(e.key!=='Enter')return;const v=$('other').value.trim();if(!v)return;const v2=v[0].toUpperCase()+v.slice(1);lang=v2;fillLang();$('lang').value=v2;render()};
+const setFs=v=>{v=Math.max(15,Math.min(26,v));document.documentElement.style.setProperty('--fs',v+'px');store.set('ytext:fs',v)};
+setFs(store.get('ytext:fs')||19);
+$('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>setFs((store.get('ytext:fs')||19)+1);
+$('pdfBtn').onclick=pdf;
+renderLib();
+
+// which version is this? the full app has a server; the online preview uses Claude in the page
+(async()=>{
+  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';return}}catch(e){}
+  mode='preview';$('previewBox').hidden=false;$('takeBtn').hidden=true;$('link').placeholder='YouTube link (optional, for timestamp links)';
+  const use=n=>window.claude?claude.use(n):Promise.resolve(null);
+  use('sample').then(s=>{sample=s});use('downloads').then(d=>{downloads=d});
+})();
+
+const SAMPLE=`0:00
+hey everyone welcome back so today we're going to talk about photosynthesis which is um basically how plants make their own food
+0:09
+and if you look at this diagram here you can see the leaf and inside the leaf there are these tiny green things called chloroplasts
+0:18
+and the chloroplasts are where the magic happens they have a pigment called chlorophyll and chlorophyll is what makes plants green
+0:27
+it absorbs red and blue light really well but it reflects green light so that's why leaves look green to us
+0:35
+okay so what does the plant actually need it needs three things sunlight water and carbon dioxide
+0:43
+the water comes up from the roots through the stem and the carbon dioxide comes in through tiny holes in the leaf called stomata
+0:52
+now the whole process happens in two stages the first stage is called the light dependent reactions
+1:00
+and this is where the the light energy gets captured and used to split water molecules and that releases oxygen
+1:09
+so the oxygen we breathe actually comes from water being split inside leaves which is pretty amazing when you think about it
+1:17
+the second stage is called the calvin cycle and this doesn't need light directly
+1:23
+here the plant takes the carbon dioxide from the air and uses the energy from the first stage to build glucose which is a sugar
+1:32
+so you can write the whole thing as six carbon dioxide plus six water gives you one glucose plus six oxygen
+1:41
+and the plant uses that glucose for energy or stores it as starch or uses it to build cellulose for its cell walls
+1:50
+so quick summary light water and carbon dioxide go in sugar and oxygen come out and all of it happens in the chloroplasts
+1:58
+in the next video we'll look at what limits how fast photosynthesis can go so see you there`;
+}
+</script>
+</body>
+</html>

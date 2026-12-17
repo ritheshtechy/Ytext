@@ -1,4 +1,64 @@
-# YouTube → Speaker Transcript + AI Explainer
+# YText
+
+**Learn from YouTube as text.** Paste a video link, take the transcript, and read it anywhere: on a bus, a train,
+or anywhere watching a video isn't practical.
+
+- **Take transcript.** Paste a YouTube link. YText reads the video's captions in seconds; if a video has none it can
+  listen to the audio instead (optional, see below).
+- **Readable.** The original transcript with its timings, exactly as spoken. Read only: no marking or editing.
+  Each time links to that moment in the video.
+- **AI mode.** Claude rewrites the transcript as clean, readable text with no timings and no speaker labels:
+  punctuation fixed, filler words removed, paragraphs and headings added, and nothing summarised away.
+  Select words to **highlight** them in three colours and **add notes**; press **Edit text** to correct anything.
+- **Download PDF.** Your AI-mode text with highlights, plus a "My notes" page.
+- **Language.** Translate either view into any language: pick from the list or type one. Highlights and notes
+  stay attached to the translated words.
+- **Library.** Every video you open is saved on your device with your notes, so you can keep reading offline.
+
+## Start it
+1. Install Python 3.10 or newer.
+2. Set your Claude key (for AI mode and translation): create one at https://console.anthropic.com and set
+   `ANTHROPIC_API_KEY` (or sign in once with `ant auth login`).
+3. Double-click **`run.bat`** (Windows) or run **`./run.sh`** (macOS/Linux). It installs what's needed and opens
+   YText at http://127.0.0.1:8000.
+
+Or by hand:
+```
+pip install -r ytext/requirements.txt
+python -m ytext
+```
+
+**On your phone:** start it with `python -m ytext --host 0.0.0.0`, then open `http://<your computer's IP>:8000`
+on a phone on the same Wi-Fi. Videos you open stay saved in that phone's browser for offline reading.
+
+### Options
+| Setting | How |
+|---|---|
+| Claude model | `YTEXT_MODEL` environment variable (default `claude-opus-5-5`; `claude-sonnet-5-5` is cheaper) |
+| Port | `python -m ytext --port 9000` |
+| "Sign in to confirm you're not a bot" | export `cookies.txt` from your browser and set `YTEXT_COOKIES=/path/to/cookies.txt` |
+| Videos without captions | `pip install faster-whisper` and YText transcribes the audio itself (needs ffmpeg; slower) |
+
+## Online preview
+`ytext/static/index.html` also runs as a hosted page with no server. There it can't fetch from YouTube (browsers
+block that), so you paste the transcript instead; everything else works the same.
+
+## Tests
+```
+pip install pytest httpx -r ytext/requirements.txt
+python -m pytest tests
+```
+The tests run offline: YouTube and Claude are replaced with stand-ins.
+
+## Project layout
+- `ytext/`: the YText app (`server.py` API, `transcript.py` caption fetching, `static/index.html` the app itself).
+- `app.py`, `cli.py` and the other top-level modules: the earlier speaker-transcript and video-frame tool
+  (`streamlit run app.py`), described below.
+
+---
+
+# Older tool: speaker transcript + AI explainer with video frames
+
 
 Paste a YouTube link and get:
 1. **Full transcript with who is speaking** (`[02:15] Speaker 1: …`), downloadable as text.

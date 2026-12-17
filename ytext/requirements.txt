@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+anthropic
+youtube-transcript-api>=1.0
+yt-dlp
