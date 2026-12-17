@@ -35,9 +35,7 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 .take input{flex:1 1 320px;border:0;color:#14161a;background:#fff;font-size:17px;min-height:54px}
 .take button{min-height:54px;background:#fff;color:#0b5d63;border:0;padding:0 22px;font-size:16px}
 .hero .note{font-size:14px;opacity:.85;margin:12px 0 0}
-.paste{margin-top:18px;max-width:760px}
-.paste textarea{min-height:150px;border:0;color:#14161a;background:#fff;font-size:15px}
-.paste .row button{background:transparent;color:#fff;border:1px solid #ffffffaa}
+.hero .row button{background:transparent;color:#fff;border:1px solid #ffffffaa}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:28px 0;border-bottom:1px solid var(--rule)}
 .steps div{border-top:3px solid var(--teal);padding-top:10px}.steps b{display:block;font-size:17px}.steps span{color:var(--mut);font-size:15px}
@@ -121,9 +119,8 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 </form>
 <form id="codeBox" class="take" hidden style="margin-top:14px"><input id="code" type="text" placeholder="Access code" aria-label="Access code" autocomplete="off"><button type="submit">Save code</button><p class="note" id="codeMsg" style="flex-basis:100%;margin:0"></p></form>
 <div id="previewBox" hidden>
-<p class="note">You're using the online preview, which can't fetch from YouTube itself. Paste the transcript instead: on the video page, click <b>…more</b> → <b>Show transcript</b>, then copy all the lines. The full YText app fetches it from the link for you.</p>
-<div class="paste"><textarea id="pasteTx" aria-label="Transcript" placeholder="0:00&#10;hi everyone today we're going to…&#10;0:06&#10;…"></textarea>
-<div class="row"><button id="usePaste">Use this transcript</button><button id="sampleBtn">Try a sample lecture</button></div></div>
+<p class="note">This is the online preview: it can't contact YouTube, so taking a transcript works in the YText app itself. You can still try everything else with a sample lecture.</p>
+<div class="row"><button id="sampleBtn">Try a sample lecture</button></div>
 </div>
 </div></div>
 <div class="w">
@@ -188,7 +185,7 @@ let doc=null,view='read',lang='orig',busy=false;
 
 // ---------------------------------------------------------------- status
 function status(msg,p,err){const s=$('status');s.style.display=msg?'block':'none';s.classList.toggle('err',!!err);$('smsg').textContent=msg||'';if(p!=null)$('sbar').style.width=Math.round(p*100)+'%';$('sbar').parentNode.hidden=p==null}
-const busyOn=b=>{busy=b;for(const id of ['takeBtn','usePaste','sampleBtn','vRead','vAI','lang','pdfBtn'])$(id).disabled=b};
+const busyOn=b=>{busy=b;for(const id of ['takeBtn','sampleBtn','vRead','vAI','lang','pdfBtn'])$(id).disabled=b};
 
 // ---------------------------------------------------------------- AI
 // The same three jobs run on the YText server (which holds its own copy of these instructions,
@@ -290,7 +287,7 @@ async function translateLines(lines,to){
 
 // ---------------------------------------------------------------- transcript input
 function videoId(u){u=(u||'').trim();if(/^[\w-]{11}$/.test(u))return u;try{const x=new URL(/^https?:\/\//.test(u)?u:'https://'+u);const h=x.hostname.replace(/^www\.|^m\./,'');if(h==='youtu.be')return x.pathname.split('/')[1]||null;if(/youtube(-nocookie)?\.com$/.test(h)){if(x.searchParams.get('v'))return x.searchParams.get('v');const p=x.pathname.split('/').filter(Boolean);if(['shorts','embed','live','v'].includes(p[0]))return p[1]||null}}catch(e){}return null}
-function parsePasted(raw){
+function parseTimed(raw){
   const out=[];let pend=null;
   for(let l of raw.replace(/\r/g,'').split('\n')){l=l.trim();if(!l)continue;
     const m=l.match(/^\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*(.*)$/);
@@ -308,7 +305,7 @@ const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>
 
 async function take(){
   const url=$('link').value.trim();
-  if(mode==='preview'){$('pasteTx').focus();status('In the preview, paste the transcript below the link (the full app fetches it for you).',null);return}
+  if(mode!=='server'){status('This preview can\'t contact YouTube. Open the YText app to take transcripts, or try the sample lecture.',null,true);return}
   if(!videoId(url)){status('That doesn\'t look like a YouTube link.',null,true);return}
   busyOn(true);status('Taking transcript…',.3);
   try{
@@ -318,11 +315,9 @@ async function take(){
   }catch(e){status(e.message,null,true)}
   finally{busyOn(false)}
 }
-function fromPaste(text,title){
-  const lines=parsePasted(text);
-  if(lines.length<2){status('Paste the transcript first.',null,true);return}
-  const vid=videoId($('link').value);
-  openDoc(newDoc({id:vid||'p'+hash(text),url:vid?'https://www.youtube.com/watch?v='+vid:'',title:title||(vid?'YouTube video '+vid:'Pasted transcript'),language:'',lines}));
+function openSample(text,title){
+  const lines=parseTimed(text);
+  openDoc(newDoc({id:'s'+hash(text),url:'',title,language:'English',lines}));
   status('');
 }
 const newDoc=d=>{const old=store.get('ytext:doc:'+d.id);return old&&old.lines.length===d.lines.length?old:{...d,created:Date.now(),tr:{},ai:{},notes:{},next:1}};
@@ -493,8 +488,7 @@ async function pdf(){
 // ---------------------------------------------------------------- wiring
 $('codeBox').onsubmit=e=>{e.preventDefault();const v=$('code').value.trim();if(!v)return;store.set('ytext:code',v);$('codeBox').hidden=true;status('Code saved.',null)};
 $('takeForm').onsubmit=e=>{e.preventDefault();take()};
-$('usePaste').onclick=()=>fromPaste($('pasteTx').value);
-$('sampleBtn').onclick=()=>fromPaste(SAMPLE,'Sample lecture: How photosynthesis works');
+$('sampleBtn').onclick=()=>openSample(SAMPLE,'Sample lecture: How photosynthesis works');
 $('home').onclick=showStart;$('libBtn').onclick=()=>{showStart();document.querySelector('.lib').scrollIntoView()};
 $('vRead').onclick=()=>{if(busy)return;if($('article').contentEditable==='true')$('editBtn').click();view='read';render()};
 $('vAI').onclick=()=>{if(busy)return;view='ai';render()};
@@ -509,7 +503,7 @@ renderLib();
 // which version is this? the full app has a server; the online preview uses Claude in the page
 (async()=>{
   try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
-  mode='preview';$('previewBox').hidden=false;$('takeBtn').hidden=true;$('link').placeholder='YouTube link (optional, for timestamp links)';
+  mode='preview';$('previewBox').hidden=false;
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);
   use('sample').then(s=>{sample=s});use('downloads').then(d=>{downloads=d});
 })();

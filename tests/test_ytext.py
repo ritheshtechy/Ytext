@@ -131,3 +131,29 @@ def test_page_and_server_prompts_match():
                           ".map(c=>PROMPTS[c.task](c))))"], capture_output=True, text=True, check=True).stdout
     for c, js_prompt in zip(cases, json.loads(out)):
         assert server.build_prompt(server.TaskReq(**c)) == js_prompt
+
+
+def _t(code, gen):
+    return types.SimpleNamespace(language_code=code, is_generated=gen)
+
+
+def test_choose_track_prefers_spoken_language():
+    # popular English video with many viewer translations listed first
+    items = [_t("ar", False), _t("de", False), _t("en", False), _t("en", True)]
+    assert T.choose_api_track(items).language_code == "en" and not T.choose_api_track(items).is_generated
+    # Hindi video: only auto captions in Hindi plus an English translation
+    items = [_t("en", False), _t("hi", True)]
+    assert T.choose_api_track(items).language_code == "hi"
+    # user asked for a language
+    assert T.choose_api_track(items, "en").language_code == "en"
+    # no auto track at all
+    assert T.choose_api_track([_t("fr", False), _t("en-GB", False)]).language_code == "en-GB"
+
+
+def test_blocked_message(monkeypatch):
+    def blocked(*a, **k):
+        raise RuntimeError("ProxyError: host='www.google.com' url: /sorry/index?continue=…")
+    monkeypatch.setattr(T, "_via_api", blocked)
+    monkeypatch.setattr(T, "_via_ytdlp", blocked)
+    with pytest.raises(T.TranscriptError, match="blocking requests from this server"):
+        T.get_transcript("https://youtu.be/dQw4w9WgXcQ")

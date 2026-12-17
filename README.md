@@ -76,8 +76,9 @@ video again costs nothing: results are saved on the reader's device. A residenti
 visitors see a clear message. The version on your own computer can do it with `faster-whisper` installed.
 
 ## Online preview
-`ytext/static/index.html` also runs as a hosted page with no server. There it can't fetch from YouTube (browsers
-block that), so you paste the transcript instead; everything else works the same.
+`ytext/static/index.html` also runs as a hosted page with no server. Browsers don't let such a page contact
+YouTube, so there it only offers a sample lecture to try the reading, AI mode, notes, translation and PDF features.
+Taking transcripts from links needs the YText app (on your computer or online).
 
 ## Tests
 ```

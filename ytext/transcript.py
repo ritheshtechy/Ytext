@@ -88,6 +88,25 @@ def _proxy_url():
 
 
 # ------------------------------------------------------------------ 1. youtube-transcript-api
+def choose_api_track(items: list, lang: Optional[str] = None):
+    """Pick the track in the language actually spoken in the video.
+
+    Popular videos carry many human-made subtitle tracks (translations by viewers), so "the first
+    human-made track" can be Arabic for an English video. YouTube's auto-generated track is made from
+    the audio, so its language tells us what is spoken; prefer a human-made track in that language."""
+    base = lambda c: c.split("-")[0].lower()
+    if lang:
+        hit = [t for t in items if base(t.language_code) == base(lang)]
+        if hit:
+            return next((t for t in hit if not t.is_generated), hit[0])
+    spoken = next((t for t in items if t.is_generated), None)
+    if spoken:
+        return next((t for t in items if not t.is_generated and base(t.language_code) == base(spoken.language_code)), spoken)
+    # no auto track: prefer English, else the first one
+    return next((t for t in items if base(t.language_code) == "en"), items[0])
+
+
+
 def _via_api(vid: str, lang: Optional[str]) -> dict:
     from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -96,11 +115,7 @@ def _via_api(vid: str, lang: Optional[str]) -> dict:
     items = list(tl)
     if not items:
         raise TranscriptError("This video has no captions.")
-    pick = None
-    if lang:
-        pick = next((t for t in items if t.language_code.split("-")[0] == lang.split("-")[0]), None)
-    if pick is None:  # a human-made track first, then the auto-generated one
-        pick = next((t for t in items if not t.is_generated), None) or items[0]
+    pick = choose_api_track(items, lang)
     fetched = pick.fetch()
     lines = [{"start": round(float(s.start), 2), "text": clean(s.text)} for s in fetched]
     return {
@@ -214,6 +229,13 @@ def get_transcript(url: str, lang: Optional[str] = None, cookies: Optional[str] 
         except Exception as e:  # blocked, private, network... try the next way
             errors.append(f"{type(e).__name__}: {e}")
     if result is None:
+        blocked = any(k in e for e in errors for k in ("/sorry/", "not a bot", "IpBlocked", "RequestBlocked", "429"))
+        if blocked:
+            raise TranscriptError(
+                "YouTube is blocking requests from this server right now (it asks it to prove it isn't a robot). "
+                "This happens to cloud servers: the person running YText can fix it by adding a proxy "
+                "(see 'If Take transcript fails online' in the README). On a home computer it works normally."
+            )
         if any("no captions" in e for e in errors) or not errors:
             result = _via_whisper(vid, cookies, workdir)
         else:
