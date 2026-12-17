@@ -285,8 +285,7 @@ Write it as study notes:
 Reply with only the notes.`,
 translate_text:({to,text})=>`Translate these study notes into ${to}. Write the whole translation in ${to}; keep only names and technical terms as they are.
 - Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
-- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
-- Translate everything; do not summarise. Use natural, simple ${to}.
+${text.includes('⟦')?'- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.\n':''}- Translate everything; do not summarise. Use natural, simple ${to}.
 Reply with only the translation.
 
 ${text}`,

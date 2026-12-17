@@ -51,3 +51,15 @@ def test_server_retries_another_model_when_the_language_is_wrong(fake_gemini):
     replies["gemini-3.0-flash-lite"] = [ok("## കുറിപ്പ്\n- " + ML * 3)]
     r = c.post("/api/task", json={"task": "readable", "text": (ML + " ") * 3})
     assert r.status_code == 200 and "കേരളം" in r.json()["text"]
+
+
+def test_no_line_left_in_the_original_language():
+    mixed = "## வரலாற்று பின்னணியும் பயணமும்\n### கேரளத്തിന്റെ അന്താരാഷ്ട്ര വ്യാപാര பின்னணி\n- " + TA + "\n- " + TA
+    assert L.check_translation("Tamil", mixed)                  # mostly Tamil overall ...
+    assert not L.check_translation("Tamil", mixed, ML)           # ... but a heading is still half Malayalam
+    assert L.check_translation("Tamil", "## " + TA + "\n- " + TA, ML)
+    assert L.check_translation("English", EN, ML) and not L.check_translation("English", EN + "\n" + ML, ML)
+
+
+def test_tidy_removes_copied_brackets_only():
+    assert L.tidy("ஒரு ⟦Startup Founder⟧-ம் ⟦3⟧முக்கிய⟦/3⟧") == "ஒரு Startup Founder-ம் ⟦3⟧முக்கிய⟦/3⟧"

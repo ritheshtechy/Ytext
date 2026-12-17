@@ -132,6 +132,7 @@ def test_page_and_server_prompts_match():
     cases = [dict(task="readable", title="T", part=1, parts=3, text="hello"),
              dict(task="readable", title="T", part=2, parts=3, text="hello"),
              dict(task="translate_text", to="Hindi", text="## H\n\n⟦1⟧x⟦/1⟧"),
+             dict(task="translate_text", to="Hindi", text="## H\n\n- x"),
              dict(task="translate_lines", to="Tamil", text="0|hi")]
     out = subprocess.run(["node", "-e", js + "process.stdout.write(JSON.stringify(" + json.dumps(cases) +
                           ".map(c=>PROMPTS[c.task](c))))"], capture_output=True, text=True, check=True).stdout

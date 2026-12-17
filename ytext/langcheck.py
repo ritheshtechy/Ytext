@@ -120,6 +120,21 @@ def check_notes(source: str, answer: str) -> bool:
     return n < 60 or len(_letters(answer)) >= 0.35 * n  # very short parts: length says nothing
 
 
-def check_translation(target: str, answer: str) -> bool:
+def check_translation(target: str, answer: str, source: str = "") -> bool:
+    """Mostly in the target language, and no line left largely in the original language."""
     script = language_script(target)
-    return True if script is None else in_script(answer, script)
+    if script is not None and not in_script(answer, script):
+        return False
+    src, share = dominant(source) if source else (None, 0.0)
+    if src and share >= 0.6 and src != script and src not in ALSO.get(script or "", ()):
+        for line in answer.splitlines():
+            c, n = counts(line)
+            if n >= 10 and c.get(src, 0) / n > 0.3:  # this line is still (half) in the original language
+                return False
+    return True
+
+
+def tidy(text: str) -> str:
+    """Remove brackets a model copied from YText's highlight markers (⟦word⟧), keeping real markers (⟦3⟧ ⟦/3⟧)."""
+    import re as _re
+    return _re.sub(r"⟦(?!/?\d+⟧)([^⟦⟧\n]*)⟧", r"\1", text)

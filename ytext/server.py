@@ -92,10 +92,11 @@ Reply with only the notes."""
         raise HTTPException(400, "Please choose a language name, like Hindi or French.")
     to = r.to.strip()
     if r.task == "translate_text":
+        marks = ("- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the "
+                 "translated words that match the marked words.\n") if "⟦" in r.text else ""
         return f"""Translate these study notes into {to}. Write the whole translation in {to}; keep only names and technical terms as they are.
 - Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
-- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
-- Translate everything; do not summarise. Use natural, simple {to}.
+{marks}- Translate everything; do not summarise. Use natural, simple {to}.
 Reply with only the translation.
 
 {r.text}"""
@@ -530,12 +531,13 @@ def answer_check(req: "TaskReq"):
     if req.task == "readable":
         return lambda out: langcheck.check_notes(req.text, out)
     to = req.to.strip()
-    return lambda out: langcheck.check_translation(to, out)
+    return lambda out: langcheck.check_translation(to, out, req.text)
 
 
 def run_task(req: "TaskReq", prompt: str) -> dict:
     try:
-        return {"text": ask_ai(prompt, accept=answer_check(req))}
+        text = ask_ai(prompt, accept=answer_check(req))
+        return {"text": langcheck.tidy(text) if req.task != "readable" else text}
     except WrongAnswer:
         what = f"a correct {req.to.strip()} translation" if req.task != "readable" else "complete notes in the video's language"
         raise HTTPException(422, f"The AI couldn't write {what} right now. Please try again in a few minutes.")
