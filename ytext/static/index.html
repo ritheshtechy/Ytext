@@ -384,7 +384,7 @@ function openSample(text,title){
   openDoc(newDoc({id:'s'+hash(text),url:'',title,language:'English',lines}));
   status('');
 }
-const newDoc=d=>{const old=store.get('ytext:doc:'+d.id);return old&&old.lines.length===d.lines.length?old:{...d,created:Date.now(),tr:{},ai:{},notes:{},next:1}};
+const newDoc=d=>{const old=store.get('ytext:doc:'+d.id);const same=old&&old.lines.length===d.lines.length&&(!d.track||!old.track||(old.track.code===d.track.code&&old.track.gen===d.track.gen));return same?old:{...d,created:Date.now(),tr:{},ai:{},notes:{},next:1}};
 
 // ---------------------------------------------------------------- library
 function saveDoc(){

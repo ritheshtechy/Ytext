@@ -5,7 +5,7 @@
    request comes from the user's own connection, which YouTube treats as a normal viewer. */
 (function (root) {
   const WATCH = "https://www.youtube.com/watch?v=";
-  const CONTEXT = { client: { clientName: "ANDROID", clientVersion: "20.10.38" } };
+  const CONTEXT = { client: { clientName: "ANDROID", clientVersion: "20.10.38", hl: "en" } };
 
   class YTError extends Error {}
 
@@ -77,9 +77,28 @@
     return out.filter((l) => l.text);
   }
 
+  const base = (c) => (c || "").split(/[-_.]/)[0].toLowerCase();
+
+  /** The language spoken in the video's original audio, if YouTube says so. Videos with auto-dubbing carry
+      several audio tracks (and auto-captions for each); the original one is marked "original" or is the
+      default audio track. */
+  function originalLanguage(data) {
+    const formats = (data.streamingData && data.streamingData.adaptiveFormats) || [];
+    const tracks = formats.map((f) => f.audioTrack).filter(Boolean);
+    const orig = tracks.find((t) => /original/i.test(t.displayName || "")) || tracks.find((t) => t.audioIsDefault);
+    if (orig && orig.id) return base(orig.id);
+    const caps = data.captions && data.captions.playerCaptionsTracklistRenderer;
+    const at = caps && caps.audioTracks && caps.audioTracks[caps.defaultAudioTrackIndex || 0];
+    const ct = at && caps.captionTracks && caps.captionTracks[at.defaultCaptionTrackIndex];
+    return ct ? base(ct.languageCode) : null;
+  }
+
   /** The track in the language spoken in the video (see choose_api_track in ytext/transcript.py). */
-  function chooseTrack(items, lang) {
-    const base = (c) => c.split("-")[0].toLowerCase();
+  function chooseTrack(items, lang, spokenLang) {
+    if (!lang && spokenLang) {
+      const hit = items.filter((t) => base(t.code) === spokenLang);
+      if (hit.length) return hit.find((t) => !t.gen) || hit[0];
+    }
     if (lang) {
       const hit = items.filter((t) => base(t.code) === base(lang));
       if (hit.length) return hit.find((t) => !t.gen) || hit[0];
@@ -153,7 +172,7 @@
       code: l.languageCode,
       name: l.languageName?.simpleText || (l.languageName?.runs || []).map((x) => x.text).join("") || l.languageCode,
     }));
-    return { id, data, get, items, langs };
+    return { id, data, get, items, langs, spoken: originalLanguage(data) };
   }
 
   /** Find YouTube's code for a language name ("hindi" -> "hi"); see match_language in ytext/transcript.py. */
@@ -168,7 +187,7 @@
 
   async function fetchTranscript(url, opts = {}) {
     const { id, data, get, items } = await player(url, opts.fetch || defaultFetch());
-    const pick = chooseTrack(items, opts.lang);
+    const pick = chooseTrack(items, opts.lang, originalLanguage(data));
     const lines = parseCaptions(await get(pick.url));
     if (!lines.length) throw new YTError("The captions for this video came back empty. Try again in a moment.");
     return {
@@ -186,8 +205,8 @@
 
   /** YouTube's own free auto-translation of the same caption track into another language. */
   async function translateTranscript(url, track, toName, opts = {}) {
-    const { get, items, langs } = await player(url, opts.fetch || defaultFetch());
-    const src = (track && items.find((t) => t.code === track.code && t.gen === track.gen)) || chooseTrack(items);
+    const { get, items, langs, spoken } = await player(url, opts.fetch || defaultFetch());
+    const src = (track && items.find((t) => t.code === track.code && t.gen === track.gen)) || chooseTrack(items, null, spoken);
     const code = matchLanguage(toName, langs);
     if (!src.translatable || !code) throw new YTError(`YouTube can't translate this video's captions into ${toName}.`);
     const lines = parseCaptions(await get(src.url + "&tlang=" + encodeURIComponent(code)));
@@ -195,7 +214,7 @@
     return { lines, language: code };
   }
 
-  root.YT = { fetchTranscript, translateTranscript, matchLanguage, videoId, parseCaptions, chooseTrack, YTError,
+  root.YT = { fetchTranscript, translateTranscript, matchLanguage, videoId, parseCaptions, chooseTrack, originalLanguage, YTError,
     nativeFetch, net: (url, opt) => defaultFetch()(url, opt) };
   if (typeof module !== "undefined") module.exports = root.YT;
 })(typeof window !== "undefined" ? window : globalThis);

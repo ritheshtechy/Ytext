@@ -92,3 +92,32 @@ test("free translation through YouTube", async () => {
   assert.equal((await YT.translateTranscript("aircAruvnKk", null, "Chinese", { fetch: f })).language, "zh-Hans");
   await assert.rejects(YT.translateTranscript("aircAruvnKk", null, "Klingon", { fetch: f }), /can't translate/);
 });
+
+test("auto-dubbed video: takes the original audio language, not the first dubbed one", async () => {
+  // YouTube lists auto-captions for each dubbed audio track; Arabic comes first
+  const tracks = [track("ar", true, "Arabic (auto-generated)"), track("hi", true, "Hindi (auto-generated)"),
+    track("en", true, "English (auto-generated)"), track("es", true, "Spanish (auto-generated)")];
+  const withAudio = (audio) => {
+    const base = fakeYouTube({ tracks });
+    return async (url, opt) => {
+      const r = await base(url, opt);
+      if (!url.includes("youtubei")) return r;
+      const d = JSON.parse(await r.text());
+      d.streamingData = { adaptiveFormats: [{ itag: 1 }, ...audio.map((a) => ({ itag: 2, audioTrack: a }))] };
+      return { ok: true, status: 200, json: async () => d, text: async () => JSON.stringify(d) };
+    };
+  };
+  const ar = { displayName: "Arabic", id: "ar.3", audioIsDefault: true };  // default dub for the viewer's region
+  const en = { displayName: "English (United States) original", id: "en-US.4", audioIsDefault: false };
+  let r = await YT.fetchTranscript("aircAruvnKk", { fetch: withAudio([ar, en]) });
+  assert.equal(r.language, "en");
+  // no "original" label: the default audio track decides
+  r = await YT.fetchTranscript("aircAruvnKk", { fetch: withAudio([{ displayName: "Hindi", id: "hi.4", audioIsDefault: true }]) });
+  assert.equal(r.language, "hi");
+  // a human-made track in the original language beats the auto one
+  assert.equal(YT.chooseTrack([{ code: "en", gen: true }, { code: "en-GB", gen: false }, { code: "ar", gen: true }], null, "en").gen, false);
+  // the caption-list audio info is used when there are no audio formats
+  assert.equal(YT.originalLanguage({ captions: { playerCaptionsTracklistRenderer: { defaultAudioTrackIndex: 1,
+    audioTracks: [{ defaultCaptionTrackIndex: 0 }, { defaultCaptionTrackIndex: 2 }],
+    captionTracks: [{ languageCode: "ar" }, { languageCode: "hi" }, { languageCode: "ta" }] } } }), "ta");
+});
