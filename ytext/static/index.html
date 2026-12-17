@@ -212,6 +212,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 </div>
 <select id="lang" aria-label="Language"></select>
 <input id="other" type="text" placeholder="Type any language" hidden aria-label="Other language">
+<button id="retrBtn" hidden>Translate again</button>
 <span class="sp"></span>
 <span class="fs"><button id="fsm" aria-label="Smaller text">A−</button> <button id="fsp" aria-label="Larger text">A+</button></span>
 <button id="editBtn" hidden aria-pressed="false">Edit text</button>
@@ -282,14 +283,14 @@ Write it as study notes:
 - No timestamps and no speaker names or labels.
 - Write in the same language as the transcript.
 Reply with only the notes.`,
-translate_text:({to,text})=>`Translate these study notes into ${to}.
+translate_text:({to,text})=>`Translate these study notes into ${to}. Write the whole translation in ${to}; keep only names and technical terms as they are.
 - Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
 - The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
 - Translate everything; do not summarise. Use natural, simple ${to}.
 Reply with only the translation.
 
 ${text}`,
-translate_lines:({to,text})=>`Translate each transcript line into ${to}. Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.
+translate_lines:({to,text})=>`Translate each transcript line into ${to}, writing in ${to} (keep only names and technical terms as they are). Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.
 
 ${text}`};
 async function api(path,body){
@@ -357,7 +358,7 @@ function parseArticle(text){
   }
   return secs.map(x=>({h:x.h,ps:x.ps.map(b=>({...b,r:merge(b.r)})).filter(b=>b.r.length)})).filter(x=>x.h||x.ps.length);
 }
-function markRuns(s){const out=[];const re=/⟦(\d+)⟧([\s\S]*?)⟦\/\1⟧/g;let last=0,m;while(m=re.exec(s)){if(m.index>last)out.push({t:s.slice(last,m.index)});out.push({t:m[2],m:+m[1]});last=re.lastIndex}if(last<s.length)out.push({t:s.slice(last)});return out.map(r=>({...r,t:r.t.replace(/⟦\/?\d+⟧/g,'')})).filter(r=>r.t)}
+function markRuns(s){const out=[];const re=/⟦(\d+)⟧([\s\S]*?)⟦\/\1⟧/g;let last=0,m;while(m=re.exec(s)){if(m.index>last)out.push({t:s.slice(last,m.index)});out.push({t:m[2],m:+m[1]});last=re.lastIndex}if(last<s.length)out.push({t:s.slice(last)});return out.map(r=>({...r,t:r.t.replace(/⟦\/?\d*⟧/g,'').replace(/[⟦⟧]/g,'')})).filter(r=>r.t)}
 function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&&!p.m&&!r.m)p.t+=r.t;else o.push({...r})}return o}
 
 async function makeAI(){
@@ -380,13 +381,27 @@ async function translateArticle(secs,to){
   const res=await progressPool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),`Translating to ${to}`,g=>toMarked(g).length);
   return parseArticle(res.join('\n\n'));
 }
+// Is a text written in the language asked for? Checked by alphabet, like ytext/langcheck.py on the server.
+const SCRIPT_OF={hindi:'\u0900-\u097F',marathi:'\u0900-\u097F',nepali:'\u0900-\u097F',sanskrit:'\u0900-\u097F',bengali:'\u0980-\u09FF',assamese:'\u0980-\u09FF',
+  punjabi:'\u0A00-\u0A7F',gujarati:'\u0A80-\u0AFF',odia:'\u0B00-\u0B7F',oriya:'\u0B00-\u0B7F',tamil:'\u0B80-\u0BFF',telugu:'\u0C00-\u0C7F',kannada:'\u0C80-\u0CFF',
+  malayalam:'\u0D00-\u0D7F',sinhala:'\u0D80-\u0DFF',thai:'\u0E00-\u0E7F',urdu:'\u0600-\u06FF\u0750-\u077F',arabic:'\u0600-\u06FF\u0750-\u077F',persian:'\u0600-\u06FF',
+  russian:'\u0400-\u04FF',ukrainian:'\u0400-\u04FF',greek:'\u0370-\u03FF',hebrew:'\u0590-\u05FF',chinese:'\u4E00-\u9FFF\u3400-\u4DBF',
+  japanese:'\u3040-\u30FF\u4E00-\u9FFF',korean:'\uAC00-\uD7AF\u1100-\u11FF\u4E00-\u9FFF',
+  english:'A-Za-z',spanish:'A-Za-z\u00C0-\u024F',french:'A-Za-z\u00C0-\u024F',german:'A-Za-z\u00C0-\u024F',portuguese:'A-Za-z\u00C0-\u024F',italian:'A-Za-z\u00C0-\u024F',
+  indonesian:'A-Za-z',turkish:'A-Za-z\u00C0-\u024F',vietnamese:'A-Za-z\u00C0-\u024F\u1E00-\u1EFF'};
+function inLanguage(text,name){
+  const key=((name||'').toLowerCase().match(/[a-z]+/g)||[]).find(w=>SCRIPT_OF[w]);if(!key)return true;  // unknown language: not judged
+  const letters=(String(text).replace(/⟦\/?\d*⟧/g,'').match(/[\p{L}\p{M}]/gu)||[]);if(letters.length<20)return true;
+  const re=new RegExp('['+SCRIPT_OF[key]+']');return letters.filter(c=>re.test(c)).length/letters.length>=0.5;
+}
+const head3k=t=>t.slice(0,3000);  // enough text to judge the language
 // Readable view: YouTube's own free translation first; AI only if YouTube can't translate this video
 async function translateReadable(to){
   if(doc.url&&(mode==='app'||mode==='server')){
     status(`Translating with YouTube to ${to}…`,.4);
     try{
       const j=mode==='app'?await YT.translateTranscript(doc.url,doc.track,to):await api('api/transcript',{url:doc.url,translate_to:to});
-      if(j.lines&&j.lines.length){doc.trBy=doc.trBy||{};doc.trBy[to]='YouTube';return j.lines}
+      if(j.lines&&j.lines.length&&inLanguage(head3k(j.lines.map(l=>l.text).join(' ')),to)){doc.trBy=doc.trBy||{};doc.trBy[to]='YouTube';return j.lines}
     }catch(e){/* not available from YouTube: use AI below */}
   }
   const out=await translateLines(doc.lines,to);doc.trBy=doc.trBy||{};doc.trBy[to]='AI';return out;
@@ -484,12 +499,24 @@ async function render(){
     if(lang!=='orig'&&!doc.tr[lang]){busyOn(true);try{doc.tr[lang]=await translateReadable(lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
     $('roNote').textContent=lang==='orig'?'Original transcript · read only':`${lang} · translated by ${(doc.trBy||{})[lang]||'AI'} · read only`;
     drawLines(lang==='orig'?doc.lines:doc.tr[lang]);
+    showRetranslate(lang!=='orig'&&!inLanguage(head3k(doc.tr[lang].map(l=>l.text).join(' ')),lang));
   }else{
     if(!doc.ai.orig){busyOn(true);try{doc.ai.orig=await makeAI();saveDoc();status('')}catch(e){status('AI mode failed: '+e.message,null,true);view='read';busyOn(false);return render()}finally{busyOn(false)}}
     if(lang!=='orig'&&!doc.ai[lang]){busyOn(true);try{doc.ai[lang]=await translateArticle(doc.ai.orig,lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
     drawArticle();
     $('redoBox').hidden=!!doc.aiNotes;
+    showRetranslate(lang!=='orig'&&!inLanguage(head3k(toMarked(doc.ai[lang])),lang));
   }
+}
+// "Translate again" for the language shown; a saved translation in the wrong language is pointed out
+function showRetranslate(wrong){
+  $('retrBtn').hidden=lang==='orig';
+  if(wrong)status(`This ${lang} translation doesn't look like ${lang}. Translate it again?`,null,true,[{label:'Translate again',primary:true,fn:retranslate}]);
+}
+function retranslate(){
+  if(busy||lang==='orig')return;
+  if(view==='read'){delete doc.tr[lang];if(doc.trBy)delete doc.trBy[lang]}else delete doc.ai[lang];
+  saveDoc();status('');render();
 }
 function drawLines(lines){
   const box=$('lines');box.textContent='';const frag=document.createDocumentFragment();
@@ -709,6 +736,7 @@ const setFs=v=>{v=Math.max(15,Math.min(26,v));document.documentElement.style.set
 setFs(store.get('ytext:fs')||19);
 $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>setFs((store.get('ytext:fs')||19)+1);
 $('pdfBtn').onclick=pdf;
+$('retrBtn').onclick=retranslate;
 $('redoBtn').onclick=()=>{const b=$('redoBtn');
   if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again: your highlights on this text will be removed';return}
   delete b.dataset.sure;b.textContent='Redo as topic notes';

@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import langcheck
 from .quota import LimitReached, Quota, Store, day_info
 from .transcript import TranscriptError, get_transcript, video_id
 
@@ -91,14 +92,14 @@ Reply with only the notes."""
         raise HTTPException(400, "Please choose a language name, like Hindi or French.")
     to = r.to.strip()
     if r.task == "translate_text":
-        return f"""Translate these study notes into {to}.
+        return f"""Translate these study notes into {to}. Write the whole translation in {to}; keep only names and technical terms as they are.
 - Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
 - The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
 - Translate everything; do not summarise. Use natural, simple {to}.
 Reply with only the translation.
 
 {r.text}"""
-    return f"""Translate each transcript line into {to}. Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.
+    return f"""Translate each transcript line into {to}, writing in {to} (keep only names and technical terms as they are). Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.
 
 {r.text}"""
 
@@ -432,8 +433,24 @@ def mark_used_up(model: str) -> None:
         pass
 
 
-def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
+class WrongAnswer(Exception):
+    """Every model tried gave an answer in the wrong language or far too short."""
+
+
+def _answer(data: dict) -> str:
+    cand = (data.get("candidates") or [{}])[0]
+    if not cand.get("content") and (cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST")
+                                    or data.get("promptFeedback", {}).get("blockReason")):
+        raise HTTPException(422, "Gemini declined to process this part of the transcript.")
+    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
+    return text + ("\n[[TRUNCATED]]" if text.strip() and cand.get("finishReason") == "MAX_TOKENS" else "")
+
+
+def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
+    """The best available model answers. With `accept`, an answer that fails the check (wrong language, far too
+    short) is thrown away and the next model tries, up to 3 answers."""
     now = time.time()
+    rejected = 0
     out = used_up_today()
     for model in out:  # saved from before a restart
         _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
@@ -451,7 +468,15 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
                 quota().store.model_ok(day_info()["day"], model)
             except Exception:
                 pass
-            break
+            text = _answer(data)
+            if not text.strip():
+                continue  # empty answer: next model
+            if accept is not None and not accept(text):
+                rejected += 1
+                if rejected >= 3:
+                    break
+                continue
+            return text
         except GeminiQuota as q:
             _cooldown[model] = next_reset(now) if q.daily else now + 60
             usage.limited(model, q.daily)
@@ -470,19 +495,14 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
         except ModelRefused:
             _cooldown[model] = now + 600  # this model can't take it: use the others for a while
             daily_only = False
+    if rejected:
+        raise WrongAnswer()
     if data is None:
         if daily_only:
             raise HTTPException(429, "Today's free AI allowance is used up. Your progress is saved: "
                                      "try again tomorrow (it resets every day).")
         raise HTTPException(503, "busy")
-    cand = (data.get("candidates") or [{}])[0]
-    if not cand.get("content") and (cand.get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST")
-                                    or data.get("promptFeedback", {}).get("blockReason")):
-        raise HTTPException(422, "Gemini declined to process this part of the transcript.")
-    text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
-    if not text.strip():
-        raise HTTPException(502, "Gemini returned an empty answer. Try again.")
-    return text + ("\n[[TRUNCATED]]" if cand.get("finishReason") == "MAX_TOKENS" else "")
+    raise HTTPException(503, "busy")  # only empty answers: try again shortly
 
 
 def ai_provider() -> str:
@@ -493,12 +513,32 @@ def ai_provider() -> str:
     return "gemini" if os.environ.get("GEMINI_API_KEY") and not os.environ.get("ANTHROPIC_API_KEY") else "claude"
 
 
-def ask_ai(prompt: str) -> str:
+def ask_ai(prompt: str, accept=None) -> str:
     if ai_provider() == "gemini":
         if not os.environ.get("GEMINI_API_KEY"):
             raise HTTPException(401, "AI isn't set up on this server: add GEMINI_API_KEY (free from Google AI Studio).")
-        return ask_gemini(prompt)
-    return ask_claude(prompt, max_tokens=32000)
+        return ask_gemini(prompt, accept=accept)
+    for _ in range(2):
+        text = ask_claude(prompt, max_tokens=32000)
+        if accept is None or accept(text):
+            return text
+    raise WrongAnswer()
+
+
+def answer_check(req: "TaskReq"):
+    """What a correct answer must look like for this job."""
+    if req.task == "readable":
+        return lambda out: langcheck.check_notes(req.text, out)
+    to = req.to.strip()
+    return lambda out: langcheck.check_translation(to, out)
+
+
+def run_task(req: "TaskReq", prompt: str) -> dict:
+    try:
+        return {"text": ask_ai(prompt, accept=answer_check(req))}
+    except WrongAnswer:
+        what = f"a correct {req.to.strip()} translation" if req.task != "readable" else "complete notes in the video's language"
+        raise HTTPException(422, f"The AI couldn't write {what} right now. Please try again in a few minutes.")
 
 
 @app.get("/api/usage")
@@ -643,14 +683,14 @@ def task(req: TaskReq, request: Request):
     if code is None:  # no personal codes: the simple per-visitor limits apply
         limiter.check("ai", visitor(request), AI_PER_HOUR)
         limiter.check_day(AI_PER_DAY)
-        return {"text": ask_ai(prompt)}
+        return run_task(req, prompt)
     q = quota()
     try:
         slot = q.reserve(code)
     except LimitReached as e:
         raise HTTPException(429, limit_detail(e.info))
     try:
-        return {"text": ask_ai(prompt)}
+        return run_task(req, prompt)
     except BaseException:
         q.refund(code, slot)  # the AI didn't answer: the request isn't counted
         raise

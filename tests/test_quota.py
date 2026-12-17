@@ -145,16 +145,16 @@ def test_server_codes_allowance_and_refund(monkeypatch):
     start = me["left"]   # 18, plus carry-over from earlier batches when the test runs later in the day
     assert start >= 18 and start == (start if me["first_come"] else me["share"])
     # a successful AI answer uses 1 request; a failed one gives it back
-    monkeypatch.setattr(server, "ask_ai", lambda p: "clean")
+    monkeypatch.setattr(server, "ask_ai", lambda p, accept=None: "clean")
     assert c.post("/api/task", json=body, headers={"X-YText-User": code}).json()["text"] == "clean"
 
-    def busy(p):
+    def busy(p, accept=None):
         raise server.HTTPException(503, "busy")
     monkeypatch.setattr(server, "ask_ai", busy)
     assert c.post("/api/task", json=body, headers={"X-YText-User": code}).status_code == 503
     assert c.get("/api/me", headers={"X-YText-User": code}).json()["left"] == start - 1
     # used up: 429 with when it refills
-    monkeypatch.setattr(server, "ask_ai", lambda p: "clean")
+    monkeypatch.setattr(server, "ask_ai", lambda p, accept=None: "clean")
     for _ in range(start - 1):
         assert c.post("/api/task", json=body, headers={"X-YText-User": code}).status_code == 200
     r = c.post("/api/task", json=body, headers={"X-YText-User": code})
@@ -171,7 +171,7 @@ def test_in_app_signup(monkeypatch):
     monkeypatch.setattr(server, "MAX_USERS", 3)
     monkeypatch.setattr(server, "limiter", server.Limiter())
     monkeypatch.setenv("YTEXT_DAILY_REQUESTS", "1000")
-    monkeypatch.setattr(server, "ask_ai", lambda p: "clean")
+    monkeypatch.setattr(server, "ask_ai", lambda p, accept=None: "clean")
     c = TestClient(server.app)
     h = c.get("/api/health").json()
     assert h["user_codes"] is True and h["signup"] is True and h["seats_left"] == 3

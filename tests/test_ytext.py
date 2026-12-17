@@ -263,28 +263,6 @@ def _ok(text, finish="STOP"):
     return {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": finish}]}
 
 
-@pytest.fixture
-def fake_gemini(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "g")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("YTEXT_AI_PROVIDER", raising=False)
-    monkeypatch.delenv("YTEXT_GEMINI_MODEL", raising=False)
-    monkeypatch.setattr(server, "_gemini_models", ["gemini-3.0-flash", "gemini-3.0-flash-lite"])
-    monkeypatch.setattr(server, "_cooldown", {})
-    monkeypatch.setattr(server, "limiter", server.Limiter())
-    replies, sent = {}, []
-
-    def fake(path, body=None, timeout=300):
-        model = path.split("/")[1].split(":")[0]
-        sent.append(model)
-        r = replies[model].pop(0)
-        if isinstance(r, Exception):
-            raise r
-        return r
-    monkeypatch.setattr(server, "_gemini", fake)
-    return replies, sent
-
-
 def test_gemini_answers(fake_gemini, monkeypatch):
     replies, sent = fake_gemini
     c = TestClient(server.app)

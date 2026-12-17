@@ -17,3 +17,26 @@ def fresh_quota(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SIGNUP", False)  # tests switch in-app sign-up on where they need it
     monkeypatch.delenv("YTEXT_DAILY_REQUESTS", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.fixture
+def fake_gemini(monkeypatch):
+    from ytext import server as srv
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("YTEXT_AI_PROVIDER", raising=False)
+    monkeypatch.delenv("YTEXT_GEMINI_MODEL", raising=False)
+    monkeypatch.setattr(srv, "_gemini_models", ["gemini-3.0-flash", "gemini-3.0-flash-lite"])
+    monkeypatch.setattr(srv, "_cooldown", {})
+    monkeypatch.setattr(srv, "limiter", srv.Limiter())
+    replies, sent = {}, []
+
+    def fake(path, body=None, timeout=300):
+        model = path.split("/")[1].split(":")[0]
+        sent.append(model)
+        r = replies[model].pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(srv, "_gemini", fake)
+    return replies, sent
