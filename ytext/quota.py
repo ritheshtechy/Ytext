@@ -70,7 +70,9 @@ class Store:
         if self.pg:
             import psycopg
 
-            return psycopg.connect(self.url, connect_timeout=15)
+            # prepare_threshold=None: no prepared statements, so poolers that share connections between
+            # clients (Supabase "Transaction pooler", port 6543; PgBouncer) work as well as direct connections
+            return psycopg.connect(self.url, connect_timeout=15, prepare_threshold=None)
         c = sqlite3.connect(self.path, check_same_thread=False)
         c.execute("PRAGMA journal_mode=WAL")
         return c
