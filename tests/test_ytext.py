@@ -230,7 +230,7 @@ def test_order_gemini_models():
     names = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest",
              "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash", "gemma-4-26b-a4b-it", "gemma-4-31b-it",
              "gemma-4-e4b-it", "gemma-3-4b-it", "gemini-3.8-flash-tts", "gemini-3.1-pro", "gemini-3.9-flash-preview"]
-    models = [m(n) for n in names] + [m("text-embedding-004", False)]
+    models = [m(n) for n in names + ["gemini-omni-1.2-flash"]] + [m("text-embedding-004", False)]
     assert server.order_gemini_models(models) == [
         "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash",                       # quality: Flash
         "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest",
@@ -418,3 +418,19 @@ def test_gemini_overloaded_switches_model(fake_gemini):
     replies["gemini-3.0-flash-lite"] = [server.GeminiBusy()]
     r = c.post("/api/task", json=body)
     assert r.status_code == 503 and r.json()["detail"] == "busy"
+
+
+def test_used_up_models_are_remembered_across_restarts(fake_gemini, monkeypatch):
+    replies, sent = fake_gemini
+    monkeypatch.setattr(server, "_out_today", {"day": None, "models": set()})
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello"}
+    replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=True)]
+    replies["gemini-3.0-flash-lite"] = [_ok("a"), _ok("b")]
+    assert c.post("/api/task", json=body).json()["text"] == "a"
+    # the server sleeps and wakes up: memory is gone, the database still knows Flash is used up today
+    server._cooldown.clear()
+    monkeypatch.setattr(server, "_out_today", {"day": None, "models": set()})
+    sent.clear()
+    assert c.post("/api/task", json=body).json()["text"] == "b"
+    assert sent == ["gemini-3.0-flash-lite"]   # Flash wasn't tried again

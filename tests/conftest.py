@@ -12,5 +12,7 @@ def fresh_quota(tmp_path, monkeypatch):
     """Every test gets its own empty database (no personal codes unless a test adds them)."""
     from ytext import quota as Q, server
     monkeypatch.setattr(server, "_quota", Q.Quota(Q.Store(url="", path=str(tmp_path / "q.db"))))
+    monkeypatch.setattr(server, "_out_today", {"day": None, "models": set()})
+    monkeypatch.setattr(server, "_cooldown", {})
     monkeypatch.delenv("YTEXT_DAILY_REQUESTS", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)

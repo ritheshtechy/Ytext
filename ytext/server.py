@@ -236,7 +236,7 @@ def ask_claude(prompt: str, system: str = "", max_tokens: int = 32000) -> str:
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 _gemini_models: Optional[list] = None
 _cooldown: dict = {}  # model -> time until which its free allowance is used up
-_SKIP = ("image", "tts", "live", "audio", "embedding", "exp", "learnlm", "robotics", "computer", "native")
+_SKIP = ("image", "tts", "live", "audio", "embedding", "exp", "learnlm", "robotics", "computer", "native", "omni")
 
 
 class GeminiQuota(Exception):
@@ -333,7 +333,7 @@ def gemini_models() -> list[str]:
         order = order_gemini_models(_gemini("models?pageSize=200").get("models", []))
         if not order:
             raise HTTPException(502, "No Gemini text model is available to this key.")
-        _gemini_models = order[:10]
+        _gemini_models = order
     return _gemini_models
 
 
@@ -398,8 +398,36 @@ class Usage:
 usage = Usage()
 
 
+_out_today: dict = {"day": None, "models": set()}
+
+
+def used_up_today() -> set:
+    """Models whose free allowance is used up today. Saved in the database, so a server that wakes up from sleep
+    doesn't try them all again (each try costs time)."""
+    day = day_info()["day"]
+    if _out_today["day"] != day:
+        try:
+            rows = quota().store.q("SELECT k FROM ytext_meta WHERE k LIKE ?", (f"out:{day}:%",))
+            _out_today.update(day=day, models={r[0].split(":", 2)[2] for r in rows})
+        except Exception:
+            _out_today.update(day=day, models=set())
+    return _out_today["models"]
+
+
+def mark_used_up(model: str) -> None:
+    day = day_info()["day"]
+    used_up_today().add(model)
+    try:
+        quota().store.put(f"out:{day}:{model}", "1")
+    except Exception:
+        pass
+
+
 def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
     now = time.time()
+    out = used_up_today()
+    for model in out:  # saved from before a restart
+        _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
     daily_only, data = True, None
     for model in gemini_models():
         if _cooldown.get(model, 0) > now:
@@ -419,6 +447,7 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
             _cooldown[model] = next_reset(now) if q.daily else now + 60
             usage.limited(model, q.daily)
             if q.daily:
+                mark_used_up(model)
                 try:
                     quota().store.model_limited(day_info()["day"], model)  # remember Google's real daily limit
                 except Exception:
