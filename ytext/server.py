@@ -548,7 +548,7 @@ def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
         return text
     if time.time() - started < 110:  # time for one small request
         ask = (f"Translate each of these words into {to}. Reply with one line per word, exactly as: word = translation\n\n"
-               + "\n".join(left[:40]))
+               + "\n".join(left[:120]))
         try:
             answer = ask_ai(ask)
             for line in answer.splitlines():

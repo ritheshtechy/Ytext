@@ -55,10 +55,10 @@ def test_server_retries_another_model_when_the_language_is_wrong(fake_gemini):
 
 def test_no_line_left_in_the_original_language():
     mixed = "## வரலாற்று பின்னணியும் பயணமும்\n### கேரளத്തിന്റെ അന്താരാഷ്ട്ര വ്യാപാര பின்னணி\n- " + TA + "\n- " + TA
-    assert L.check_translation("Tamil", mixed)                  # mostly Tamil overall ...
-    assert not L.check_translation("Tamil", mixed, ML)           # ... but a heading is still half Malayalam
+    assert L.check_translation("Tamil", mixed, ML)              # one leftover line of four: accepted, then repaired
+    assert not L.check_translation("Tamil", "\n".join(["- " + ML] * 3 + ["- " + TA]), ML)  # mostly untranslated
     assert L.check_translation("Tamil", "## " + TA + "\n- " + TA, ML)
-    assert L.check_translation("English", EN, ML) and not L.check_translation("English", EN + "\n" + ML, ML)
+    assert L.check_translation("English", EN, ML) and not L.check_translation("English", ML + "\n" + ML + "\n" + EN, ML)
 
 
 def test_tidy_removes_copied_brackets_only():
@@ -92,3 +92,13 @@ def test_transliterate_between_indian_alphabets():
     assert L.transliterate("ഇവിടെ", "Tamil") == "இவிடெ"
     assert L.transliterate("कमल", "Telugu") == "కమల"
     assert L.transliterate("hello", "Tamil") == "hello" and L.transliterate("ഇവിടെ", "English") == "ഇവിടെ"
+
+
+def test_line_translation_with_a_leftover_line_is_repaired(fake_gemini):
+    replies, sent = fake_gemini
+    ok = lambda t: {"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}]}
+    src = "\n".join(f"{i}|{ML}" for i in range(4))
+    answer = "\n".join([f"0|{TA}", f"1|{TA}", "2|ഇവിടെ നല്ലത്", f"3|{TA}"])
+    replies["gemini-3.0-flash"] = [ok(answer), ok("ഇവിടെ = இங்கே\nനല്ലത് = நல்லது")]
+    out = TestClient(server.app).post("/api/task", json={"task": "translate_lines", "to": "Tamil", "text": src}).json()["text"]
+    assert "2|இங்கே நல்லது" in out and L.leftover_words(out, src, "Tamil") == []

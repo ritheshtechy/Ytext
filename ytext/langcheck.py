@@ -121,16 +121,20 @@ def check_notes(source: str, answer: str) -> bool:
 
 
 def check_translation(target: str, answer: str, source: str = "") -> bool:
-    """Mostly in the target language, and no line left largely in the original language."""
+    """Mostly in the target language, and most lines translated (a few leftovers are repaired afterwards)."""
     script = language_script(target)
     if script is not None and not in_script(answer, script):
         return False
     src, share = dominant(source) if source else (None, 0.0)
     if src and share >= 0.6 and src != script and src not in ALSO.get(script or "", ()):
+        judged = bad = 0
         for line in answer.splitlines():
             c, n = counts(line)
-            if n >= 10 and c.get(src, 0) / n > 0.3:  # this line is still (half) in the original language
-                return False
+            if n >= 10:
+                judged += 1
+                bad += c.get(src, 0) / n > 0.3  # this line is still (half) in the original language
+        if judged and bad / judged > 0.3:      # mostly not translated: ask another model
+            return False                       # a few leftover lines are repaired afterwards instead
     return True
 
 
