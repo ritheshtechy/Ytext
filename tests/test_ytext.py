@@ -227,13 +227,36 @@ def test_ai_provider_choice(monkeypatch):
 
 def test_order_gemini_models():
     m = lambda n, gen=True: {"name": "models/" + n, "supportedGenerationMethods": ["generateContent"] if gen else ["embedContent"]}
-    models = [m("gemini-2.5-flash"), m("gemini-3.0-flash"), m("gemini-3.5-flash-preview-09"), m("gemini-3.0-flash-lite"),
-              m("gemini-3.0-pro"), m("gemini-3.0-flash-image"), m("text-embedding-004", False)]
-    assert server.order_gemini_models(models) == ["gemini-3.0-flash-lite", "gemini-3.0-flash", "gemini-2.5-flash",
-                                                  "gemini-3.5-flash-preview-09"]
-    assert server.pick_gemini_model(models) == "gemini-3.0-flash-lite"
+    names = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest",
+             "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash", "gemma-4-26b-a4b-it", "gemma-4-31b-it",
+             "gemma-4-e4b-it", "gemma-3-4b-it", "gemini-3.8-flash-tts", "gemini-3.1-pro", "gemini-3.9-flash-preview"]
+    models = [m(n) for n in names] + [m("text-embedding-004", False)]
+    assert server.order_gemini_models(models) == [
+        "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash",                       # quality: Flash
+        "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest",
+        "gemma-4-31b-it", "gemma-4-26b-a4b-it",                                          # base: big Gemma
+        "gemini-3.9-flash-preview"]                                                      # previews last
+    assert server.pick_gemini_model(models) == "gemini-3.8-flash"
+    assert server.max_output("gemma-4-31b-it") == 8192 and server.max_output("gemini-3.8-flash") == 32000
     with pytest.raises(server.HTTPException):
         server.pick_gemini_model([m("text-embedding-004", False)])
+
+
+def test_falls_back_to_gemma_when_flash_is_used_up(fake_gemini, monkeypatch):
+    replies, sent = fake_gemini
+    monkeypatch.setattr(server, "_gemini_models", ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"])
+    replies["gemini-3.8-flash"] = [server.GeminiQuota(daily=True), _ok("flash quality")]
+    replies["gemini-3.5-flash-lite"] = [server.GeminiQuota(daily=False)]
+    replies["gemma-4-31b-it"] = [_ok("from gemma")]
+    c = TestClient(server.app)
+    body = {"task": "readable", "text": "um hello"}
+    assert c.post("/api/task", json=body).json()["text"] == "from gemma"
+    assert sent == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+    # a model that refuses a request (400) is skipped, not an error
+    server._cooldown.clear()
+    replies["gemini-3.8-flash"] = [server.ModelRefused("bad setting")]
+    replies["gemini-3.5-flash-lite"] = [_ok("lite")]
+    assert c.post("/api/task", json=body).json()["text"] == "lite"
 
 
 def _ok(text, finish="STOP"):

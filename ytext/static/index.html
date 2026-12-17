@@ -711,7 +711,7 @@ async function loadMe(){
 // ---------------------------------------------------------------- AI usage (live, in Settings)
 let useTimer=null,useTick=null,useData=null;
 const ago=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m`:`${s}s`};
-const nice=n=>n.replace(/^gemini-/,'Gemini ').replace(/-flash-lite/,' Flash-Lite').replace(/-flash/,' Flash').replace(/-preview.*/,' (preview)').replace(/-(\d{3,})$/,'');
+const nice=n=>n.replace(/^gemma-(\d+)-(?:[a-z]\d+b-)?(\d+)b.*$/,'Gemma $1 $2B').replace(/^gemma-(\d+)-(\d+)b-a\d+b.*$/,'Gemma $1 $2B').replace(/^gemini-/,'Gemini ').replace(/-flash-lite/,' Flash-Lite').replace(/-flash/,' Flash').replace(/-preview.*/,' (preview)').replace(/-(\d{3,})$/,'');
 const fmtN=n=>Number(n||0).toLocaleString();
 async function loadUsage(){
   if($('settings').hidden){stopUsage();return}
@@ -733,7 +733,7 @@ function drawUsage(){
   top.append(`Free limits reset in ${ago(j.reset_at-now)} (at ${reset} your time). YText today: ${fmtN(j.site_today)} of ${fmtN(j.site_cap)} AI requests. Counting since ${ago(now-j.counting_since)} ago.`);
   const box=$('useRows');box.textContent='';
   (j.models||[]).forEach((m,i)=>{
-    const row=el('div','um');row.append(el('b',null,nice(m.name)+(i===0?' · used first':'')));
+    const row=el('div','um');row.append(el('b',null,nice(m.name)+(i===0?' · used first':'')+(/^gemma/.test(m.name)?' · base':'')));
     const st=m.available_again&&m.available_again>now?m.state:'ok';
     row.append(el('span','pill '+st,st==='ok'?'Available':st==='busy'?`Busy · ${ago(m.available_again-now)}`:`Used up · back in ${ago(m.available_again-now)}`));
     row.append(el('small',null,`${fmtN(m.requests)} request${m.requests===1?'':'s'} today · ${fmtN(m.tokens_in+m.tokens_out)} tokens (${fmtN(m.tokens_in)} in, ${fmtN(m.tokens_out)} out) · daily limit: ${m.limit_seen?fmtN(m.limit_seen)+' requests (reached today)':'not reached yet'}`));

@@ -248,6 +248,10 @@ class GeminiBusy(Exception):
     """Google is overloaded right now (503/500/504) or didn't answer: another model may be free."""
 
 
+class ModelRefused(Exception):
+    """This model can't take the request (for example a setting it doesn't support): try the next model."""
+
+
 def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
     import json
     import urllib.error
@@ -268,6 +272,8 @@ def _gemini(path: str, body: Optional[dict] = None, timeout: int = 300) -> dict:
             raise HTTPException(401, "Google rejected the Gemini key. Check GEMINI_API_KEY on the server.")
         if e.code == 404:
             raise LookupError(detail[:200])  # model not available to this key: try the next one
+        if e.code == 400:
+            raise ModelRefused(detail[:300])
         if e.code in (500, 502, 503, 504):
             raise GeminiBusy()
         raise HTTPException(502, f"Gemini error {e.code}: {detail[:300]}")
@@ -279,14 +285,37 @@ def _version(name: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", name.split("gemini-", 1)[-1])[:2]) or (0,)
 
 
+def model_tier(name: str) -> int:
+    """Quality first: Gemini Flash (3), then Flash-Lite (2), then Gemma (1) as the large free base. 0 = not used."""
+    if "gemini" in name and "flash" in name:
+        return 2 if "lite" in name else 3
+    m = re.search(r"gemma-(\d+)\D.*?(\d+)b", name)
+    if m and int(m.group(2)) >= 12:  # the big Gemma models; small ones write too poorly for study notes
+        return 1
+    return 0
+
+
+def _rank(name: str) -> tuple:
+    if model_tier(name) == 1:  # Gemma: newest generation, then the biggest
+        m = re.search(r"gemma-(\d+)\D.*?(\d+)b", name)
+        return (int(m.group(1)), int(m.group(2)))
+    return _version(name)
+
+
 def order_gemini_models(models: list[dict]) -> list[str]:
-    """Text models in the order YText tries them: Flash-Lite first (fast, and the free tier's largest daily
-    allowance; some free keys get none for the bigger Flash models), newest first; then Flash; previews last."""
+    """Text models in the order YText tries them: the best quality first (Gemini Flash, newest first), then
+    Flash-Lite, then Gemma, whose free daily allowance is far larger. A model that is busy or used up is
+    skipped, so the best available one always answers. Previews come last in their tier."""
     ok = [m["name"].split("/", 1)[-1] for m in models
-          if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m.get("name", "")
+          if "generateContent" in m.get("supportedGenerationMethods", [])
           and not any(k in m["name"] for k in _SKIP)]
-    key = lambda n: ("preview" not in n, "lite" in n, _version(n), -len(n))
+    ok = [n for n in ok if model_tier(n)]
+    key = lambda n: ("preview" not in n, model_tier(n), _rank(n), -len(n))
     return sorted(dict.fromkeys(ok), key=key, reverse=True)
+
+
+def max_output(model: str) -> int:
+    return 8192 if model_tier(model) == 1 else 32000  # Gemma answers are shorter; a lecture part fits easily
 
 
 def pick_gemini_model(models: list[dict]) -> str:
@@ -304,7 +333,7 @@ def gemini_models() -> list[str]:
         order = order_gemini_models(_gemini("models?pageSize=200").get("models", []))
         if not order:
             raise HTTPException(502, "No Gemini text model is available to this key.")
-        _gemini_models = order[:6]
+        _gemini_models = order[:10]
     return _gemini_models
 
 
@@ -378,7 +407,7 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
         try:
             data = _gemini(f"models/{model}:generateContent", {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": max_tokens},
+                "generationConfig": {"maxOutputTokens": min(max_tokens, max_output(model))},
             })
             usage.ok(model, data.get("usageMetadata") or {})
             try:
@@ -399,6 +428,9 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
             _cooldown[model] = now + 24 * 3600
         except GeminiBusy:
             _cooldown[model] = now + 20  # overloaded: give it a short rest and try the next model
+            daily_only = False
+        except ModelRefused:
+            _cooldown[model] = now + 600  # this model can't take it: use the others for a while
             daily_only = False
     if data is None:
         if daily_only:

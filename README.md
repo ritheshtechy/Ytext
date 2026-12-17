@@ -94,20 +94,23 @@ first open YText, and the day's free AI allowance is shared fairly:
 
 - The day starts at Google's reset (midnight US Pacific: 1:30 PM India time in winter, 12:30 PM in summer) and is
   split into **4 batches of 6 hours**.
-- **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`; your Flash-Lite models: 500 + 500 = 1000,
-  so D = 900). If it isn't set, YText learns it when a model reaches its limit.
+- **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`). If it isn't set, YText learns it when a
+  model reaches its limit.
+- **Which AI answers:** quality first. Gemini **Flash** (20 a day each), then **Flash-Lite** (500 a day each), then
+  **Gemma 4 31B / 26B** as the large free base (14,400 a day each, but only about 16K tokens a minute, so 2-3 lecture
+  parts a minute each). A busy or used-up model is skipped. Suggested `YTEXT_DAILY_REQUESTS`: 3000.
 - Each user's **share per batch** = D ÷ 4 ÷ users. What the group leaves unused **carries over** to the next batch,
   shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
   first-come (within that cap), since Google resets afterwards. The day never goes above D.
 - About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
-- Example, 20 users and D = 900: 11 requests (≈ 1.6 hours of lecture) per person per batch, ≈ 6.4 hours a day, more
-  with carry-over.
+- Example, 20 users and `YTEXT_DAILY_REQUESTS` = 3000 (D = 2700): 33 requests (≈ 4.7 hours of lecture) per person
+  per batch, more with carry-over.
 
 **Set up (once):**
 1. **Free database** so codes and counts survive the free server's sleep: create a free Postgres database (for
    example at https://neon.tech), copy its connection string (`postgresql://…`), and add it on Render as
    `DATABASE_URL`.
-2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `1000`.
+2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `3000`.
 3. Open `https://<your-server>/admin.html`, enter the owner password, type the 20 names, press **Create codes**,
    and send each person their code. The page shows each batch, everyone's use, and lets you turn users off.
 
