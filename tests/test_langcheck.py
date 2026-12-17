@@ -69,17 +69,16 @@ def test_leftover_words_are_repaired(fake_gemini):
     replies, sent = fake_gemini
     ok = lambda t: {"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}]}
     leaky = "## " + TA + "\n- இവിടത്തെ குடிமக்கள் " + TA + " കൂടിയാണ്"
-    clean = "## " + TA + "\n- இங்கிருந்த குடிமக்கள் " + TA + " கூட"
     assert L.leftover_words(leaky, ML, "Tamil") == ["இവിടത്തെ", "കൂടിയാണ്"]
-    assert L.leftover_words(clean, ML, "Tamil") == []
-    replies["gemini-3.0-flash"] = [ok(leaky), ok(clean)]       # 2nd call: the repair
+    # the AI is asked for just the leftover words, and they are swapped in
+    replies["gemini-3.0-flash"] = [ok(leaky), ok("இവിടത്തെ = இங்குள்ள\nകൂടിയാണ് = கூட")]
     c = TestClient(server.app)
-    r = c.post("/api/task", json={"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML})
-    assert r.json()["text"] == clean and len(sent) == 2
-    # a repair that loses lines or doesn't help is ignored
-    sent.clear()
-    replies["gemini-3.0-flash"] = [ok(leaky), ok(TA)]
-    assert c.post("/api/task", json={"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML}).json()["text"] == leaky
+    body = {"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML}
+    assert c.post("/api/task", json=body).json()["text"] == "## " + TA + "\n- இங்குள்ள குடிமக்கள் " + TA + " கூட"
+    # if the AI doesn't help, the words are at least written in Tamil letters
+    replies["gemini-3.0-flash"] = [ok(leaky), ok("sorry")]
+    out = c.post("/api/task", json=body).json()["text"]
+    assert L.leftover_words(out, ML, "Tamil") == [] and "இவிடத்தெ" in out
 
 
 def test_leftovers_in_any_wrong_alphabet():
@@ -87,3 +86,9 @@ def test_leftovers_in_any_wrong_alphabet():
     assert L.leftover_words("- ஒரு Startup Founder-ம் " + TA, ML, "Tamil") == []                 # English terms are fine
     assert L.leftover_words(EN + " കൂടിയാണ്", ML, "English") == ["കൂടിയാണ്"]
     assert L.leftover_words("光合作用是植物利用光能的过程 Market Feed", EN, "Chinese") == []
+
+
+def test_transliterate_between_indian_alphabets():
+    assert L.transliterate("ഇവിടെ", "Tamil") == "இவிடெ"
+    assert L.transliterate("कमल", "Telugu") == "కమల"
+    assert L.transliterate("hello", "Tamil") == "hello" and L.transliterate("ഇവിടെ", "English") == "ഇവിടെ"

@@ -159,6 +159,31 @@ def leftover_words(answer: str, source: str, target: str) -> list[str]:
     return words
 
 
+INDIC = {"deva": 0x900, "beng": 0x980, "guru": 0xA00, "gujr": 0xA80, "orya": 0xB00, "taml": 0xB80, "telu": 0xC00,
+         "knda": 0xC80, "mlym": 0xD00}
+
+
+def transliterate(word: str, target: str) -> str:
+    """Last resort for a word left in another Indian alphabet: write it in the target's alphabet. Indian scripts share
+    one layout (the same letter sits at the same place in each block), so the word becomes readable, not foreign."""
+    t = INDIC.get(language_script(target) or "")
+    if t is None:
+        return word
+    out = []
+    for ch in word:
+        s = script_of(ch)
+        if s in INDIC and s != language_script(target):
+            c = chr(ord(ch) - INDIC[s] + t)
+            try:
+                unicodedata.name(c)  # does the target alphabet have this letter?
+                out.append(c)
+            except ValueError:
+                continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def tidy(text: str) -> str:
     """Remove brackets a model copied from YText's highlight markers (⟦word⟧), keeping real markers (⟦3⟧ ⟦/3⟧)."""
     import re as _re

@@ -539,23 +539,29 @@ def answer_check(req: "TaskReq"):
 
 
 def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
-    """Free models sometimes leave a few words in the original language (close languages like Malayalam and Tamil).
-    Ask once more to translate just those words; keep the repair only if it is better."""
+    """Free models sometimes leave a word or two in the original (or another) language, especially between close
+    languages like Malayalam and Tamil. Ask for just those words and swap them in; whatever is still left is
+    written in the target's alphabet, so nothing foreign shows."""
     to = req.to.strip()
     left = langcheck.leftover_words(text, req.text, to)
-    if not left or time.time() - started > 110:  # no time left for a repair: the translation is still usable
+    if not left:
         return text
-    fix = f"""This {to} text still has some words in the original language instead of {to}: {", ".join(left[:40])}
-Rewrite the text with those words translated into {to}. Change nothing else: keep every line in its place, the "## ", "### ", "- " and "  - " at the start of lines, any number and "|" at the start of lines, and any markers like ⟦3⟧ and ⟦/3⟧. Reply with only the corrected text.
-
-{text}"""
-    try:
-        fixed = langcheck.tidy(ask_ai(fix, accept=answer_check(req)))
-    except Exception:
-        return text
-    still = langcheck.leftover_words(fixed, req.text, to)
-    same_shape = fixed.count("\n") >= 0.8 * text.count("\n")
-    return fixed if len(still) < len(left) and same_shape else text
+    if time.time() - started < 110:  # time for one small request
+        ask = (f"Translate each of these words into {to}. Reply with one line per word, exactly as: word = translation\n\n"
+               + "\n".join(left[:40]))
+        try:
+            answer = ask_ai(ask)
+            for line in answer.splitlines():
+                if "=" not in line:
+                    continue
+                src, dst = (x.strip(" -*•\t") for x in line.split("=", 1))
+                if src in left and dst and not langcheck.leftover_words(dst, req.text, to):
+                    text = re.sub(rf"(?<![\w\u0900-\u0DFF]){re.escape(src)}(?![\w\u0900-\u0DFF])", dst, text)
+        except Exception:
+            pass
+    for w in langcheck.leftover_words(text, req.text, to):  # still there: at least in the right alphabet
+        text = text.replace(w, langcheck.transliterate(w, to))
+    return text
 
 
 def run_task(req: "TaskReq", prompt: str) -> dict:
