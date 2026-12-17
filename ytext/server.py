@@ -235,12 +235,12 @@ def _version(name: str) -> tuple:
 
 
 def order_gemini_models(models: list[dict]) -> list[str]:
-    """Text models in the order YText tries them: newest stable Flash, then Flash-Lite (fast, larger free
-    allowance), then older ones, previews last."""
+    """Text models in the order YText tries them: Flash-Lite first (fast, and the free tier's largest daily
+    allowance; some free keys get none for the bigger Flash models), newest first; then Flash; previews last."""
     ok = [m["name"].split("/", 1)[-1] for m in models
           if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m.get("name", "")
           and not any(k in m["name"] for k in _SKIP)]
-    key = lambda n: ("preview" not in n, _version(n), "lite" not in n, -len(n))
+    key = lambda n: ("preview" not in n, "lite" in n, _version(n), -len(n))
     return sorted(dict.fromkeys(ok), key=key, reverse=True)
 
 

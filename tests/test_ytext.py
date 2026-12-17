@@ -228,9 +228,9 @@ def test_order_gemini_models():
     m = lambda n, gen=True: {"name": "models/" + n, "supportedGenerationMethods": ["generateContent"] if gen else ["embedContent"]}
     models = [m("gemini-2.5-flash"), m("gemini-3.0-flash"), m("gemini-3.5-flash-preview-09"), m("gemini-3.0-flash-lite"),
               m("gemini-3.0-pro"), m("gemini-3.0-flash-image"), m("text-embedding-004", False)]
-    assert server.order_gemini_models(models) == ["gemini-3.0-flash", "gemini-3.0-flash-lite", "gemini-2.5-flash",
+    assert server.order_gemini_models(models) == ["gemini-3.0-flash-lite", "gemini-3.0-flash", "gemini-2.5-flash",
                                                   "gemini-3.5-flash-preview-09"]
-    assert server.pick_gemini_model(models) == "gemini-3.0-flash"
+    assert server.pick_gemini_model(models) == "gemini-3.0-flash-lite"
     with pytest.raises(server.HTTPException):
         server.pick_gemini_model([m("text-embedding-004", False)])
 
@@ -311,8 +311,7 @@ def test_gemini_http(monkeypatch):
 
         def do_GET(self):
             seen["key"] = self.headers.get("x-goog-api-key")
-            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]},
-                                        {"name": "models/gemini-3.0-flash-lite", "supportedGenerationMethods": ["generateContent"]}]})
+            self._send(200, {"models": [{"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]}]})
 
         def do_POST(self):
             n = int(self.headers["Content-Length"]); seen["body"] = json.loads(self.rfile.read(n)); seen["path"] = self.path
@@ -334,6 +333,7 @@ def test_gemini_http(monkeypatch):
     try:
         assert server.ask_gemini("hello") == "clean"
         assert seen["key"] == "free-key" and seen["path"] == "/v1beta/models/gemini-3.0-flash:generateContent"
+        server._gemini_models = ["gemini-3.0-flash", "gemini-3.0-flash-lite"]
         with pytest.raises(server.HTTPException) as e:
             server.ask_gemini("bad key")
         assert e.value.status_code == 401
