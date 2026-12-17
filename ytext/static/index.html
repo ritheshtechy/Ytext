@@ -5,9 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YText</title>
 <meta name="claude:search" content="YText turns a YouTube video's transcript into study notes. Read the original transcript read-only with timings, or switch to AI mode for clean flowing text you can highlight, annotate, edit and download as a PDF, and translate either view into any language. A saved library keeps videos for reading offline, like a reading app or note-taking tool for lectures.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--YTEXT_CONFIG-->
 <style>
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-style:normal;font-weight:700;font-display:swap;src:url(fonts/inter-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Libre Caslon Text";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/libre-caslon-text-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Libre Caslon Text";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/libre-caslon-text-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"Libre Caslon Text";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/libre-caslon-text-latin-400-italic.woff2) format("woff2")}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mut:light-dark(#5b636b,#97a5a7);--rule:light-dark(#dde2e5,#223033);--teal:light-dark(#0b5d63,#4fb8bf);--tealbg:#0b5d63;--card:light-dark(#f5f8f8,#122023);--fs:19px;
 --h1:light-dark(#ffe27a,#7a6410);--h2:light-dark(#b6efc6,#1f6a3a);--h3:light-dark(#ffc4d8,#7a2546)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -40,6 +46,7 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:28px 0;border-bottom:1px solid var(--rule)}
 .steps div{border-top:3px solid var(--teal);padding-top:10px}.steps b{display:block;font-size:17px}.steps span{color:var(--mut);font-size:15px}
 @media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr)}}
+.set{border:1px solid var(--rule);border-radius:12px;padding:18px;margin:22px 0 0;background:var(--card)}.set h2{font-size:26px;margin-bottom:6px}.set label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .lib{padding:28px 0 60px}.lib h2{font-size:28px;margin-bottom:12px}
 .item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule);flex-wrap:wrap}
 .item .t{flex:1 1 260px;font-weight:600}.item .t small{display:block;font-weight:400;color:var(--mut)}
@@ -105,6 +112,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <header><div class="w">
 <button class="logo" id="home" aria-label="YText home"><b>Y</b>Text</button>
 <span class="sp"></span>
+<button class="hb" id="setBtn" hidden>Settings</button>
 <button class="hb" id="libBtn">Library</button>
 </div></header>
 <div id="status" role="status"><div class="w"><span id="smsg"></span><div class="bar"><i id="sbar"></i></div></div></div>
@@ -117,12 +125,24 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <input id="link" type="url" placeholder="Paste a YouTube link — https://youtu.be/…" aria-label="YouTube link" autocomplete="off">
 <button type="submit" id="takeBtn">Take transcript</button>
 </form>
+<p class="note" id="appNote" hidden>Tip: in the YouTube app, tap <b>Share</b> under a video and choose <b>YText</b>.</p>
 <form id="codeBox" class="take" hidden style="margin-top:14px"><input id="code" type="text" placeholder="Access code" aria-label="Access code" autocomplete="off"><button type="submit">Save code</button><p class="note" id="codeMsg" style="flex-basis:100%;margin:0"></p></form>
 <div id="previewBox" hidden>
 <p class="note">This is the online preview: it can't contact YouTube, so taking a transcript works in the YText app itself. You can still try everything else with a sample lecture.</p>
 <div class="row"><button id="sampleBtn">Try a sample lecture</button></div>
 </div>
 </div></div>
+<div class="w" id="settings" hidden>
+<div class="set">
+<h2>Settings</h2>
+<p class="hint">Taking and reading transcripts works on its own. AI mode and translation go through your YText server, which keeps the Claude key safe.</p>
+<label for="srv">YText server address</label>
+<input id="srv" type="url" placeholder="https://ytext-xxxx.onrender.com" autocomplete="off">
+<label for="acode">Access code (if your server has one)</label>
+<input id="acode" type="text" autocomplete="off">
+<div class="row"><button class="p" id="setSave">Save</button><button id="setClose">Close</button><span class="hint" id="setMsg"></span></div>
+</div>
+</div>
 <div class="w">
 <div class="steps">
 <div><b>1 · Take transcript</b><span>From the video's captions, in seconds.</span></div>
@@ -173,6 +193,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 </div>
 
 <script src="vendor/html2pdf.bundle.min.js" defer></script>
+<script src="yt.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -219,19 +240,21 @@ translate_lines:({to,text})=>`Translate each transcript line into ${to}. Keep th
 ${text}`};
 async function api(path,body){
   const h={'Content-Type':'application/json'};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
-  const r=await fetch(path,{method:'POST',headers:h,body:JSON.stringify(body)});
+  let url=path;
+  if(mode==='app'){const srv=(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,'');if(!srv){openSettings('Add your YText server address to use AI mode and translation.');throw new Error('AI mode needs your YText server address (Settings).')}url=srv+'/'+path}
+  let r;try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?'Couldn\'t reach your YText server. Check the address in Settings and your internet connection.':'Couldn\'t reach the YText server.')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
   if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
   return j;
 }
 async function ai(task,params){
-  if(mode==='server')return (await api('api/task',{task,...params})).text;
+  if(mode==='server'||mode==='app')return (await api('api/task',{task,...params})).text;
   if(!sample)throw new Error('AI is not available in this view.');
   try{return (await sample(PROMPTS[task](params),{modelTier:'default'})).text}
   catch(e){throw new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'))}
 }
-function askCode(wrong){$('codeBox').hidden=false;$('code').value='';$('codeMsg').textContent=wrong?'That code didn\'t work. Try again.':'Enter the access code you were given.';showStart();$('code').focus()}
+function askCode(wrong){if(mode==='app'){openSettings(wrong?'That access code didn\'t work.':'Your server needs an access code.');return}$('codeBox').hidden=false;$('code').value='';$('codeMsg').textContent=wrong?'That code didn\'t work. Try again.':'Enter the access code you were given.';showStart();$('code').focus()}
 async function pool(items,fn,n,onDone){const out=new Array(items.length);let i=0,done=0;
   await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k);done++;onDone&&onDone(done,items.length,out)}}));return out}
 async function retry(fn){try{return await fn()}catch(e){await new Promise(r=>setTimeout(r,1500));return fn()}}
@@ -305,11 +328,11 @@ const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>
 
 async function take(){
   const url=$('link').value.trim();
-  if(mode!=='server'){status('This preview can\'t contact YouTube. Open the YText app to take transcripts, or try the sample lecture.',null,true);return}
+  if(mode!=='server'&&mode!=='app'){status('This preview can\'t contact YouTube. Open the YText app to take transcripts, or try the sample lecture.',null,true);return}
   if(!videoId(url)){status('That doesn\'t look like a YouTube link.',null,true);return}
   busyOn(true);status('Taking transcript…',.3);
   try{
-    const j=await api('api/transcript',{url});
+    const j=mode==='app'?await YT.fetchTranscript(url):await api('api/transcript',{url});
     openDoc(newDoc({id:j.video_id,url:j.url,title:j.title,language:j.language_name||j.language||'',auto:j.auto_generated,lines:j.lines}));
     status('');
   }catch(e){status(e.message,null,true)}
@@ -478,6 +501,7 @@ async function pdf(){
     blocks.slice(1).forEach((b,i)=>{w=w.get('pdf').then(p=>{p.addPage();status(`Making your PDF… (${i+2} of ${blocks.length})`,(i+2)/blocks.length)}).from(b).toContainer().toCanvas().toPdf()});
     const blob=await w.outputPdf('blob');
     const name=(doc.title.replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80)||'YText notes')+(lang==='orig'?'':' - '+lang)+'.pdf';
+    if(mode==='app'){await saveInApp(blob,name);return}
     if(mode!=='server'&&!downloads){status('Downloading isn\'t available in this view. Open YText in the full app or in claude.ai to save the PDF.',null,true);return}
     if(mode==='server'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);status('PDF downloaded.',null)}
     else{try{await downloads.save({filename:name,data:blob});status('PDF saved.',null)}catch(e){status(e.code==='declined'?'Download cancelled.':'Couldn\'t save the PDF here ('+(e.code||e.message)+').',null,e.code!=='declined')}}
@@ -500,8 +524,34 @@ $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>s
 $('pdfBtn').onclick=pdf;
 renderLib();
 
-// which version is this? the full app has a server; the online preview uses Claude in the page
+// ---------------------------------------------------------------- Android app
+const P=()=>window.Capacitor&&Capacitor.Plugins||{};
+function openSettings(msg){showStart();$('settings').hidden=false;$('srv').value=store.get('ytext:server')||window.YTEXT_SERVER||'';$('acode').value=store.get('ytext:code')||'';$('setMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'});if(msg)$('srv').focus()}
+$('setBtn').onclick=()=>openSettings('');
+$('setClose').onclick=()=>{$('settings').hidden=true};
+$('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!/^https?:\/\//.test(v))v='https://'+v;
+  if(v&&!/^https:\/\//.test(v)&&!/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)/.test(v)){$('setMsg').textContent='Use an https:// address (or a home-network address).';return}
+  store.set('ytext:server',v);const c=$('acode').value.trim();if(c)store.set('ytext:code',c);else store.del('ytext:code');$('setMsg').textContent='Saved.';setTimeout(()=>{$('settings').hidden=true},700)};
+async function saveInApp(blob,name){
+  const {Filesystem,Share}=P();
+  const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
+  const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:b64,directory:'CACHE'});
+  try{await Share.share({title:name,files:[f.uri],dialogTitle:'Save or send your PDF'});status('PDF ready: choose where to save or send it.',null)}
+  catch(e){if(!/cancel/i.test(e.message||''))status('Couldn\'t open the share menu: '+(e.message||e),null,true);else status('')}
+}
+function sharedLink(text){if(!text)return;const id=YT.videoId(text);if(!id){status('That shared item isn\'t a YouTube video link.',null,true);return}
+  $('link').value='https://www.youtube.com/watch?v='+id;showStart();if(!busy)take()}
+function setupApp(){
+  $('setBtn').hidden=false;$('previewBox').hidden=true;$('appNote').hidden=false;
+  const {SharedText,App,StatusBar}=P();
+  if(SharedText){SharedText.get().then(r=>sharedLink(r&&r.text)).catch(()=>{});SharedText.addListener('shared',r=>sharedLink(r&&r.text))}
+  if(App)App.addListener('backButton',()=>{if(popId!=null){closePop(true);return}if(!$('settings').hidden){$('settings').hidden=true;return}if(!$('reader').hidden){if($('article').contentEditable==='true')$('editBtn').click();showStart();return}App.exitApp()});
+  if(StatusBar)StatusBar.setBackgroundColor({color:'#0b5d63'}).catch(()=>{});
+}
+
+// which version is this? the Android app fetches on the phone; the full app has a server; the online preview uses Claude in the page
 (async()=>{
+  if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()){mode='app';setupApp();return}
   try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
   mode='preview';$('previewBox').hidden=false;
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);

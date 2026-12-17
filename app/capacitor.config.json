@@ -1,0 +1,10 @@
+{
+  "appId": "app.ytext",
+  "appName": "YText",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true },
+    "StatusBar": { "backgroundColor": "#0b5d63", "style": "DARK", "overlaysWebView": false }
+  },
+  "android": { "allowMixedContent": false }
+}

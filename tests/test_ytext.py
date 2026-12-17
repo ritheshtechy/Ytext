@@ -157,3 +157,20 @@ def test_blocked_message(monkeypatch):
     monkeypatch.setattr(T, "_via_ytdlp", blocked)
     with pytest.raises(T.TranscriptError, match="blocking requests from this server"):
         T.get_transcript("https://youtu.be/dQw4w9WgXcQ")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node missing")
+def test_phone_transcript_fetcher():
+    """ytext/static/yt.js: the Android app's on-phone fetcher (node test suite with a fake YouTube)."""
+    root = pathlib.Path(__file__).resolve().parent.parent
+    r = subprocess.run(["node", "--test", str(root / "app" / "test" / "yt.test.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:]
+
+
+def test_cors_allows_android_app():
+    c = TestClient(server.app)
+    r = c.options("/api/task", headers={"Origin": "https://localhost", "Access-Control-Request-Method": "POST",
+                                        "Access-Control-Request-Headers": "content-type,x-ytext-code"})
+    assert r.headers.get("access-control-allow-origin") == "https://localhost"
+    r = c.options("/api/task", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+    assert r.headers.get("access-control-allow-origin") is None

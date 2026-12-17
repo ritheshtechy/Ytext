@@ -1,0 +1,73 @@
+// Tests for the on-phone transcript fetcher (ytext/static/yt.js) with a fake YouTube.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const YT = createRequire(import.meta.url)("../../ytext/static/yt.js");
+
+const ok = (body) => ({ ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) });
+function fakeYouTube({ tracks, playability = { status: "OK" }, consent = false, captcha = false } = {}) {
+  const calls = [];
+  let consentDone = false;
+  const f = async (url, opt = {}) => {
+    calls.push({ url, opt });
+    if (url.startsWith("https://www.youtube.com/watch")) {
+      if (captcha) return ok('<div class="g-recaptcha"></div>');
+      if (consent && !consentDone && !(opt.headers || {}).Cookie) return ok('<form action="https://consent.youtube.com/s"><input name="v" value="cb.123">');
+      consentDone = true;
+      return ok('<script>ytcfg.set({"INNERTUBE_API_KEY": "KEY_1"})</script>');
+    }
+    if (url.startsWith("https://www.youtube.com/youtubei/v1/player?key=KEY_1")) {
+      assert.equal(JSON.parse(opt.body).context.client.clientName, "ANDROID");
+      return ok(JSON.stringify({ playabilityStatus: playability, videoDetails: { title: "Neural networks" },
+        captions: tracks ? { playerCaptionsTracklistRenderer: { captionTracks: tracks } } : undefined }));
+    }
+    const m = url.match(/lang=(\w+)/);
+    return ok(`<?xml version="1.0"?><transcript><text start="0.5" dur="2">hello &amp;#39;${m[1]}&amp;#39; world</text>` +
+      `<text start="3.25" dur="2">second &lt;i&gt;line&lt;/i&gt;</text><text start="9" dur="1"></text></transcript>`);
+  };
+  f.calls = calls;
+  return f;
+}
+const track = (code, asr, name) => ({ languageCode: code, kind: asr ? "asr" : undefined, name: { simpleText: name || code },
+  baseUrl: `https://www.youtube.com/api/timedtext?v=x&lang=${code}${asr ? "&kind=asr" : ""}&fmt=srv3` });
+
+test("video ids from links and shared text", () => {
+  for (const u of ["https://youtu.be/aircAruvnKk?si=1", "https://www.youtube.com/watch?v=aircAruvnKk&t=4", "https://m.youtube.com/shorts/aircAruvnKk",
+    "Watch this! https://youtu.be/aircAruvnKk", "aircAruvnKk", "youtube.com/watch?v=aircAruvnKk"]) assert.equal(YT.videoId(u), "aircAruvnKk", u);
+  for (const u of ["https://vimeo.com/1", "hello", ""]) assert.equal(YT.videoId(u), null);
+});
+
+test("takes the spoken language, not the first viewer translation", async () => {
+  const f = fakeYouTube({ tracks: [track("ar", false, "Arabic"), track("de", false), track("en", false, "English"), track("en", true, "English (auto-generated)")] });
+  const r = await YT.fetchTranscript("https://youtu.be/aircAruvnKk", { fetch: f });
+  assert.equal(r.language, "en"); assert.equal(r.language_name, "English"); assert.equal(r.auto_generated, false);
+  assert.equal(r.title, "Neural networks");
+  assert.deepEqual(r.lines, [{ start: 0.5, text: "hello 'en' world" }, { start: 3.25, text: "second line" }]);
+  assert.ok(!f.calls.at(-1).url.includes("fmt=srv3"));
+});
+
+test("Hindi lecture with only auto captions", async () => {
+  const r = await YT.fetchTranscript("aircAruvnKk", { fetch: fakeYouTube({ tracks: [track("en", false), track("hi", true, "Hindi (auto-generated)")] }) });
+  assert.equal(r.language, "hi"); assert.equal(r.language_name, "Hindi"); assert.equal(r.auto_generated, true);
+});
+
+test("EU consent page is accepted", async () => {
+  const f = fakeYouTube({ tracks: [track("en", true)], consent: true });
+  await YT.fetchTranscript("aircAruvnKk", { fetch: f });
+  assert.equal(f.calls[1].opt.headers.Cookie, "CONSENT=YES+cb.123");
+});
+
+test("clear messages for problems", async () => {
+  const run = (o) => YT.fetchTranscript("aircAruvnKk", { fetch: fakeYouTube(o) });
+  await assert.rejects(run({}), /no captions/);
+  await assert.rejects(run({ captcha: true }), /isn't a robot/);
+  await assert.rejects(run({ playability: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } }), /isn't a robot/);
+  await assert.rejects(run({ playability: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm your age" } }), /age-restricted/);
+  await assert.rejects(run({ playability: { status: "ERROR", reason: "Video unavailable" } }), /unavailable/);
+  await assert.rejects(YT.fetchTranscript("https://vimeo.com/1", { fetch: fakeYouTube() }), /doesn't look like a YouTube link/);
+  await assert.rejects(YT.fetchTranscript("aircAruvnKk", { fetch: async () => { throw new TypeError("offline"); } }), /internet connection/);
+});
+
+test("srv3 caption format", () => {
+  assert.deepEqual(YT.parseCaptions('<timedtext><body><p t="1500" d="2000">hi <s>there</s></p></body></timedtext>'), [{ start: 1.5, text: "hi there" }]);
+});

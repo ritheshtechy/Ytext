@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -30,6 +31,9 @@ AI_PER_DAY = int(os.environ.get("YTEXT_AI_PER_DAY", "3000"))           # whole s
 IP_HEADER = os.environ.get("YTEXT_IP_HEADER", "true-client-ip").lower()
 
 app = FastAPI(title="YText")
+# The Android app's pages come from https://localhost inside the app; let them call this server.
+app.add_middleware(CORSMiddleware, allow_origins=["https://localhost", "http://localhost", "capacitor://localhost"],
+                   allow_methods=["POST", "GET"], allow_headers=["Content-Type", "X-YText-Code"])
 
 
 class TranscriptReq(BaseModel):
