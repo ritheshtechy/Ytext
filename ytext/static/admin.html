@@ -79,8 +79,8 @@ async function load(){
     const card=(big,small)=>{const c=el('div','card');c.append(el('b',null,big),el('span',null,small));cards.append(c)};
     card(p.d.toLocaleString(),`requests a day for everyone (90% of Google's ${p.google_daily.toLocaleString()})`);
     card(`${s.active} of ${s.max_users}`,s.signup?'seats taken · people get codes in the app':'seats taken · sign-up in the app is off');
-    card(String(p.users),'used YText in the last 7 days (shares are split among them)');
-    card(Math.floor(p.base)+' · '+hrs(p.base),'each user per batch (requests · lecture)');
+    card(String(p.recent),'used YText in the last 7 days (shares are split among them)');
+    card(Math.floor(p.base)+' · '+hrs(p.base),p.recent>1?'each user per batch (requests · lecture)':'per batch for one user; shrinks as more people use YText');
     card(Math.floor(p.cap)+' · '+hrs(p.cap),'most one user can get in a batch');
     card('Batch '+(p.batch+1)+' of 4','until '+time(p.batch_end)+' · resets at '+time(p.reset_at));
     const w=$('warn');w.textContent='';

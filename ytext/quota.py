@@ -214,7 +214,8 @@ class Quota:
         t = day_info(now)
         google, source = self.google_daily()
         d = math.floor(google * MARGIN)
-        n = max(1, self.store.recent_users(now))
+        recent = self.store.recent_users(now)
+        n = max(1, recent)  # at least 1, so the shares can always be worked out
         base = d / BATCHES / n
         per_batch = [0] * BATCHES
         per_user = {}
@@ -230,7 +231,8 @@ class Quota:
                             "start": t["day_start"] + b * BATCH_SECONDS,
                             "end": t["reset_at"] if b == BATCHES - 1 else t["day_start"] + (b + 1) * BATCH_SECONDS})
             carry = max(0.0, pool - used) if b < t["batch"] else 0.0
-        return {**t, "google_daily": google, "d": d, "source": source, "users": n, "base": base, "cap": CAP * base,
+        return {**t, "google_daily": google, "d": d, "source": source, "users": n, "recent": recent,
+                "base": base, "cap": CAP * base,
                 "batches": batches, "per_user": per_user, "used_today": sum(per_batch)}
 
     def allowance(self, code: str, now: Optional[float] = None, plan: Optional[dict] = None) -> dict:
