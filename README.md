@@ -75,6 +75,11 @@ video again costs nothing: results are saved on the reader's device. A residenti
 **Videos without captions** can't be read by the online version (listening to audio needs a much bigger server);
 visitors see a clear message. The version on your own computer can do it with `faster-whisper` installed.
 
+## Android app
+`app/` holds YText as an Android app. It takes transcripts on the phone itself (no YouTube blocking, no proxy),
+adds **Share → YText** from the YouTube app, and saves PDFs through Android's share menu. AI mode and translation
+use your YText server. Build steps and Play Store release: [app/README.md](app/README.md).
+
 ## Online preview
 `ytext/static/index.html` also runs as a hosted page with no server. Browsers don't let such a page contact
 YouTube, so there it only offers a sample lecture to try the reading, AI mode, notes, translation and PDF features.
@@ -88,7 +93,9 @@ python -m pytest tests
 The tests run offline: YouTube and Claude are replaced with stand-ins.
 
 ## Project layout
-- `ytext/`: the YText app (`server.py` API, `transcript.py` caption fetching, `static/index.html` the app itself).
+- `ytext/`: the YText app (`server.py` API, `transcript.py` caption fetching, `static/index.html` the app itself,
+  `static/yt.js` the transcript fetcher used by the Android app).
+- `app/`: the Android app (Capacitor project).
 - `app.py`, `cli.py` and the other top-level modules: the earlier speaker-transcript and video-frame tool
   (`streamlit run app.py`), described below.
 
