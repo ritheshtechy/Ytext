@@ -548,7 +548,8 @@ def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
     if not left:
         return text
     if time.time() - started < 110:  # time for one small request
-        ask = (f"Translate each of these words into {to}. Reply with one line per word, exactly as: word = translation\n\n"
+        ask = (f"Translate each of these words into {to}, written in {to}. Give one translation per word, no alternatives "
+               f"and no explanations. Reply with one line per word, exactly as: word = translation\n\n"
                + "\n".join(left[:120]))
         try:
             answer = ask_ai(ask)
@@ -556,7 +557,10 @@ def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
                 if "=" not in line:
                     continue
                 src, dst = (x.strip(" -*•\t") for x in line.split("=", 1))
-                if src in left and dst and not langcheck.leftover_words(dst, req.text, to):
+                dst = re.split(r"\s*[/;,(]|\s+or\s+", dst)[0].strip()  # one translation, not a list of alternatives
+                target = langcheck.language_script(to)
+                in_target = target is None or langcheck.in_script(dst * 20, target, 0.6)  # *20: judge short words too
+                if src in left and dst and in_target and not langcheck.leftover_words(dst, req.text, to):
                     text = re.sub(rf"(?<![\w\u0900-\u0DFF]){re.escape(src)}(?![\w\u0900-\u0DFF])", dst, text)
         except Exception:
             pass

@@ -103,3 +103,19 @@ def test_line_translation_with_a_leftover_line_is_repaired(fake_gemini):
     replies["gemini-3.0-flash"] = [ok(answer), ok("ഇവിടെ = இங்கே\nനല്ലത് = நல்லது")]
     out = TestClient(server.app).post("/api/task", json={"task": "translate_lines", "to": "Tamil", "text": src}).json()["text"]
     assert "2|இங்கே நல்லது" in out and L.leftover_words(out, src, "Tamil") == []
+
+
+def test_word_repair_must_be_in_the_target_alphabet(fake_gemini):
+    replies, sent = fake_gemini
+    ok = lambda t: {"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}]}
+    src = "\n".join(f"{i}|{ML}" for i in range(4))
+    answer = "\n".join([f"0|{TA}", f"1|{TA}", f"2|{TA}", "3|ஒரு ஸ்டார்ட்அப் பவுண்டர் കൂടിയാണ്"])
+    # the AI answers the word in English with alternatives: not used; the word is written in Tamil letters instead
+    replies["gemini-3.0-flash"] = [ok(answer), ok("കൂടിയാണ് = Is also / Together with")]
+    out = TestClient(server.app).post("/api/task", json={"task": "translate_lines", "to": "Tamil", "text": src}).json()["text"]
+    assert "Is also" not in out and L.leftover_words(out, src, "Tamil") == [] and "3|ஒரு ஸ்டார்ட்அப் பவுண்டர் கூடியாண" in out
+    # alternatives in Tamil: the first one is used
+    server._cooldown.clear()
+    replies["gemini-3.0-flash"] = [ok(answer), ok("കൂടിയാണ് = கூட / மேலும்")]
+    out = TestClient(server.app).post("/api/task", json={"task": "translate_lines", "to": "Tamil", "text": src}).json()["text"]
+    assert out.endswith("3|ஒரு ஸ்டார்ட்அப் பவுண்டர் கூட")
