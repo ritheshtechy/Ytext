@@ -69,8 +69,8 @@ class TaskReq(BaseModel):
 # Keep in step with PROMPTS in static/index.html (used by the online preview).
 def build_prompt(r: TaskReq) -> str:
     if r.task == "readable":
-        start = ", including one at the very start" if r.part == 1 else ""
-        return f"""You turn raw YouTube transcripts into clean, readable study text.
+        start = '. Begin with a "## " topic line' if r.part == 1 else ""
+        return f"""You turn raw YouTube transcripts into complete, well-organised study notes.
 Video title: {r.title}
 This is part {r.part} of {r.parts} of the raw transcript. Captions may lack punctuation and contain recognition mistakes.
 
@@ -78,20 +78,21 @@ This is part {r.part} of {r.parts} of the raw transcript. Captions may lack punc
 {r.text}
 </transcript>
 
-Rewrite it as clean, readable text:
-- Keep everything that is said, with its meaning, in the same order. Do not summarise, shorten, or add facts.
-- Fix punctuation, capital letters and obvious recognition mistakes. Remove filler words (um, uh, like, you know), false starts and repeated words.
-- No timestamps, no speaker names or labels: write it as flowing text.
-- Use paragraphs of 3 to 6 sentences, separated by a blank line.
-- Put a short heading line starting with "## " wherever a new topic begins{start}.
+Write it as study notes:
+- Start each main topic with a line "## Topic" and each subtopic with a line "### Subtopic"{start}.
+- Under them, write bullet points ("- "), one idea per point, as clear full sentences. Put details, examples, steps, numbers and definitions in indented sub-points ("  - ").
+- Use a short paragraph only where an explanation reads better as prose.
+- Keep ALL the content, in the same order: every point, fact, example, number, name, step and explanation that is said. Do not summarise, shorten or leave anything out, and do not add facts that are not in the transcript.
+- Fix punctuation, capital letters and obvious recognition mistakes. Leave out filler words (um, uh, like, you know), false starts and repetitions.
+- No timestamps and no speaker names or labels.
 - Write in the same language as the transcript.
-Reply with only the rewritten text."""
+Reply with only the notes."""
     if not lang_ok(r.to.strip()):
         raise HTTPException(400, "Please choose a language name, like Hindi or French.")
     to = r.to.strip()
     if r.task == "translate_text":
-        return f"""Translate this study text into {to}.
-- Keep every line starting with "## " as a heading line (translate the heading words) and keep the blank lines between paragraphs.
+        return f"""Translate these study notes into {to}.
+- Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
 - The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
 - Translate everything; do not summarise. Use natural, simple {to}.
 Reply with only the translation.

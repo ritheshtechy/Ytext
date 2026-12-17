@@ -92,6 +92,11 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 #article h2{font-size:calc(var(--fs) + 7px);margin:34px 0 12px;line-height:1.2}
 #article .sec:first-child h2{margin-top:6px}
 #article p{margin:0 0 1em}
+#article h3{font-size:calc(var(--fs) + 2px);font-weight:700;margin:24px 0 8px;line-height:1.3}
+#article p.li{position:relative;padding-left:1.35em;margin:0 0 .5em}
+#article p.li::before{content:"•";position:absolute;left:.3em;color:var(--teal);font-weight:700}
+#article p.li.l1{padding-left:2.7em;margin-bottom:.35em}#article p.li.l1::before{content:"–";left:1.6em}
+#article p.li.num::before{content:none}#article h2{font-weight:700;color:var(--teal)}
 #article[contenteditable=true]{background:var(--card);border-radius:8px;padding:6px 14px;box-shadow:0 0 0 2px var(--teal)}
 mark{color:inherit;border-radius:3px;padding:0 1px;cursor:pointer;background:var(--h1)}
 mark.c2{background:var(--h2)}mark.c3{background:var(--h3)}mark.c4{background:var(--h4)}
@@ -217,6 +222,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <div id="readPane"><p class="ro" id="roNote">Original transcript · read only</p><div class="lines" id="lines"></div></div>
 <div id="aiPane" hidden>
 <p class="hint" id="aiHint">Select any words to highlight them or add a note.</p>
+<p class="hint" id="redoBox" hidden>This AI text was made before topic notes. <button id="redoBtn">Redo as topic notes</button></p>
 <div id="article"></div>
 </div>
 </div>
@@ -259,7 +265,7 @@ const busyOn=b=>{busy=b;for(const id of ['takeBtn','sampleBtn','vRead','vAI','la
 // The same three jobs run on the YText server (which holds its own copy of these instructions,
 // so a public server can't be used as a general chatbot) or, in the online preview, through Claude in the page.
 const PROMPTS={
-readable:({title,part,parts,text})=>`You turn raw YouTube transcripts into clean, readable study text.
+readable:({title,part,parts,text})=>`You turn raw YouTube transcripts into complete, well-organised study notes.
 Video title: ${title}
 This is part ${part} of ${parts} of the raw transcript. Captions may lack punctuation and contain recognition mistakes.
 
@@ -267,16 +273,17 @@ This is part ${part} of ${parts} of the raw transcript. Captions may lack punctu
 ${text}
 </transcript>
 
-Rewrite it as clean, readable text:
-- Keep everything that is said, with its meaning, in the same order. Do not summarise, shorten, or add facts.
-- Fix punctuation, capital letters and obvious recognition mistakes. Remove filler words (um, uh, like, you know), false starts and repeated words.
-- No timestamps, no speaker names or labels: write it as flowing text.
-- Use paragraphs of 3 to 6 sentences, separated by a blank line.
-- Put a short heading line starting with "## " wherever a new topic begins${part===1?', including one at the very start':''}.
+Write it as study notes:
+- Start each main topic with a line "## Topic" and each subtopic with a line "### Subtopic"${part===1?'. Begin with a "## " topic line':''}.
+- Under them, write bullet points ("- "), one idea per point, as clear full sentences. Put details, examples, steps, numbers and definitions in indented sub-points ("  - ").
+- Use a short paragraph only where an explanation reads better as prose.
+- Keep ALL the content, in the same order: every point, fact, example, number, name, step and explanation that is said. Do not summarise, shorten or leave anything out, and do not add facts that are not in the transcript.
+- Fix punctuation, capital letters and obvious recognition mistakes. Leave out filler words (um, uh, like, you know), false starts and repetitions.
+- No timestamps and no speaker names or labels.
 - Write in the same language as the transcript.
-Reply with only the rewritten text.`,
-translate_text:({to,text})=>`Translate this study text into ${to}.
-- Keep every line starting with "## " as a heading line (translate the heading words) and keep the blank lines between paragraphs.
+Reply with only the notes.`,
+translate_text:({to,text})=>`Translate these study notes into ${to}.
+- Keep the layout exactly: lines starting with "## " or "### " are headings (translate their words), lines starting with "- " or "  - " are bullet points (keep the dash and the indentation), and keep the blank lines.
 - The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
 - Translate everything; do not summarise. Use natural, simple ${to}.
 Reply with only the translation.
@@ -329,23 +336,26 @@ async function retry(fn){
 
 // raw transcript -> clean article
 function chunkText(lines,limit){const c=[];let cur='';for(const l of lines){if(cur.length+l.length>limit&&cur){c.push(cur);cur=''}cur+=(cur?' ':'')+l}if(cur)c.push(cur);return c}
+// An article is a list of sections {h: topic, ps: blocks}. A block is {k:'p'|'h3'|'li', l: 0|1 (sub-point), r: runs};
+// text saved before topic notes existed stores a paragraph as a plain array of runs.
+const B=p=>Array.isArray(p)?{k:'p',l:0,r:p}:p;
+const runsOf=p=>B(p).r;
 function parseArticle(text){
-  const secs=[];let cur=null;
-  for(const block of text.replace(/\[\[TRUNCATED\]\]/g,'').replace(/\r/g,'').split(/\n\s*\n/)){
-    for(const raw of block.split('\n')){
-      const line=raw.trim();if(!line)continue;
-      const h=line.match(/^#{1,4}\s+(.*)$/);
-      if(h){cur={h:h[1].replace(/\*\*/g,'').trim(),ps:[]};secs.push(cur);continue}
-      if(!cur){cur={h:'',ps:[]};secs.push(cur)}
-      const runs=markRuns(line.replace(/\*\*(.+?)\*\*/g,'$1'));
-      // lines of one block belong to the same paragraph
-      if(cur._open&&cur.ps.length)cur.ps[cur.ps.length-1].push({t:' '},...runs);else cur.ps.push(runs);
-      cur._open=true;
-    }
-    if(cur)cur._open=false;
+  const secs=[];let cur=null,para=null;
+  const sec=h=>{cur={h,ps:[]};secs.push(cur);para=null};
+  const clean=x=>x.replace(/\*\*(.+?)\*\*/g,'$1').replace(/__(.+?)__/g,'$1');
+  for(const raw of text.replace(/\[\[TRUNCATED\]\]/g,'').replace(/\r/g,'').split('\n')){
+    if(!raw.trim()){para=null;continue}
+    const line=raw.replace(/\t/g,'  ');let m;
+    if((m=line.match(/^\s*#{1,2}\s+(.*)$/))){sec(clean(m[1]).trim());continue}
+    if(!cur)sec('');
+    if((m=line.match(/^\s*#{3,6}\s+(.*)$/))){cur.ps.push({k:'h3',l:0,r:markRuns(clean(m[1]).trim())});para=null;continue}
+    if((m=line.match(/^(\s*)(\d{1,2}[.)])\s+(.*)$/))){cur.ps.push({k:'li',l:m[1].length>=2?1:0,n:1,r:markRuns(clean(m[2]+' '+m[3]))});para=null;continue}  // numbered step: keep its number
+    if((m=line.match(/^(\s*)[-*•]\s+(.*)$/))){cur.ps.push({k:'li',l:m[1].length>=2?1:0,r:markRuns(clean(m[2]))});para=null;continue}
+    const runs=markRuns(clean(line.trim()));
+    if(para)para.r.push({t:' '},...runs);else{para={k:'p',l:0,r:runs};cur.ps.push(para)}
   }
-  for(const s of secs)delete s._open;
-  return secs.filter(s=>s.h||s.ps.length).map(s=>({h:s.h,ps:s.ps.map(merge)}));
+  return secs.map(x=>({h:x.h,ps:x.ps.map(b=>({...b,r:merge(b.r)})).filter(b=>b.r.length)})).filter(x=>x.h||x.ps.length);
 }
 function markRuns(s){const out=[];const re=/⟦(\d+)⟧([\s\S]*?)⟦\/\1⟧/g;let last=0,m;while(m=re.exec(s)){if(m.index>last)out.push({t:s.slice(last,m.index)});out.push({t:m[2],m:+m[1]});last=re.lastIndex}if(last<s.length)out.push({t:s.slice(last)});return out.map(r=>({...r,t:r.t.replace(/⟦\/?\d+⟧/g,'')})).filter(r=>r.t)}
 function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&&!p.m&&!r.m)p.t+=r.t;else o.push({...r})}return o}
@@ -353,17 +363,18 @@ function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&
 async function makeAI(){
   const parts=chunkText(doc.lines.map(l=>l.text),9000);
   doc.aiParts=doc.aiParts||{};let firstErr=null;  // finished parts are saved, so a stopped run continues later
-  const res=await progressPool(parts,async(txt,i)=>{const h=hash(txt);if(doc.aiParts[h])return doc.aiParts[h];
+  const res=await progressPool(parts,async(txt,i)=>{const h='n2:'+hash(txt);if(doc.aiParts[h])return doc.aiParts[h];  // n2: topic-notes format
     try{const r=await retry(()=>ai('readable',{title:doc.title,part:i+1,parts:parts.length,text:txt}));doc.aiParts[h]=r;saveDoc();return r}
     catch(e){firstErr=firstErr||e;return null}},'AI mode: writing readable text',x=>x.length);
   const ok=res.filter(r=>r!=null).length;
   if(ok<parts.length)throw new Error(`${firstErr.message}${ok?` (${ok} of ${parts.length} parts are done and saved: tap AI mode again later to finish.)`:''}`);
-  delete doc.aiParts;
+  delete doc.aiParts;doc.aiNotes=1;
   return parseArticle(res.join('\n\n'));
 }
 
 // article <-> marked text (so highlights survive translation)
-const toMarked=secs=>secs.map(s=>(s.h?'## '+s.h+'\n\n':'')+s.ps.map(p=>p.map(r=>r.m?`⟦${r.m}⟧${r.t}⟦/${r.m}⟧`:r.t).join('')).join('\n\n')).join('\n\n');
+const mk=r=>r.map(x=>x.m?`⟦${x.m}⟧${x.t}⟦/${x.m}⟧`:x.t).join('');
+const toMarked=secs=>secs.map(s=>[s.h?'## '+s.h:'',...s.ps.map(p=>{const b=B(p);return b.k==='h3'?'\n### '+mk(b.r):b.k==='li'?(b.l?'  ':'')+(b.n?'':'- ')+mk(b.r):'\n'+mk(b.r)+'\n'})].filter(Boolean).join('\n')).join('\n\n');
 async function translateArticle(secs,to){
   const groups=[];let cur=[],n=0;for(const s of secs){const len=toMarked([s]).length;if(cur.length&&n+len>8000){groups.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)groups.push(cur);
   const res=await progressPool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),`Translating to ${to}`,g=>toMarked(g).length);
@@ -477,6 +488,7 @@ async function render(){
     if(!doc.ai.orig){busyOn(true);try{doc.ai.orig=await makeAI();saveDoc();status('')}catch(e){status('AI mode failed: '+e.message,null,true);view='read';busyOn(false);return render()}finally{busyOn(false)}}
     if(lang!=='orig'&&!doc.ai[lang]){busyOn(true);try{doc.ai[lang]=await translateArticle(doc.ai.orig,lang);saveDoc();status('')}catch(e){status('Translation failed: '+e.message,null,true);lang='orig';$('lang').value='orig'}finally{busyOn(false)}}
     drawArticle();
+    $('redoBox').hidden=!!doc.aiNotes;
   }
 }
 function drawLines(lines){
@@ -487,13 +499,14 @@ function drawLines(lines){
     tm.textContent=fmt(l.start);const tx=document.createElement('span');tx.textContent=l.text;r.append(tm,tx);frag.append(r)}
   box.append(frag)}
 const secs=()=>doc.ai[lang]||doc.ai.orig;
+function fillRuns(e,runs){for(const r of runs){if(r.m){const m=document.createElement('mark');m.dataset.m=r.m;const n=doc.notes[r.m]||{};m.className='c'+(n.c||1)+(n.text?' has':'');m.tabIndex=0;m.textContent=r.t;e.append(m)}else e.append(r.t)}return e}
 function drawArticle(){
   const art=$('article');art.textContent='';
   for(const s of secs()){const d=document.createElement('div');d.className='sec';
     if(s.h){const h=document.createElement('h2');h.textContent=s.h;d.append(h)}
-    for(const p of s.ps){const el=document.createElement('p');
-      for(const r of p){if(r.m){const m=document.createElement('mark');m.dataset.m=r.m;const n=doc.notes[r.m]||{};m.className='c'+(n.c||1)+(n.text?' has':'');m.tabIndex=0;m.textContent=r.t;el.append(m)}else el.append(r.t)}
-      d.append(el)}
+    for(const p of s.ps){const b=B(p);
+      const e=document.createElement(b.k==='h3'?'h3':'p');if(b.k==='li')e.className='li l'+(b.l||0)+(b.n?' num':'');
+      d.append(fillRuns(e,b.r))}
     art.append(d)}
   drawNotes()}
 function readArticle(){
@@ -503,10 +516,12 @@ function readArticle(){
       if(el.tagName==='H2'){if(s.h||s.ps.length){out.push(s);s.h='';s.ps=[]}s.h=el.textContent.trim();continue}
       const runs=[];
       const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3)runs.push({t:c.nodeValue});else if(c.tagName==='MARK')runs.push({t:c.textContent,m:+c.dataset.m});else if(c.tagName==='BR')runs.push({t:' '});else walk(c)}};
-      walk(el);const m=merge(runs.filter(r=>r.t));if(m.length&&m.some(r=>r.t.trim()))s.ps.push(m)}
+      walk(el);const m=merge(runs.filter(r=>r.t));if(!m.length||!m.some(r=>r.t.trim()))continue;
+      const k=el.tagName==='H3'?'h3':el.classList.contains('li')?'li':'p';
+      s.ps.push({k,l:k==='li'&&el.classList.contains('l1')?1:0,...(k==='li'&&el.classList.contains('num')?{n:1}:{}),r:m})}
     if(s.h||s.ps.length)out.push(s)}
   return out}
-function commit(){doc.ai[lang]=readArticle();const used=new Set();for(const l in doc.ai)for(const s of doc.ai[l])for(const p of s.ps)for(const r of p)if(r.m)used.add(r.m);for(const k in doc.notes)if(!used.has(+k))delete doc.notes[k];saveDoc()}
+function commit(){doc.ai[lang]=readArticle();const used=new Set();for(const l in doc.ai)for(const s of doc.ai[l])for(const p of s.ps)for(const r of runsOf(p))if(r.m)used.add(r.m);for(const k in doc.notes)if(!used.has(+k))delete doc.notes[k];saveDoc()}
 function drawNotes(){
   const box=$('noteList');box.textContent='';const seen=new Set();
   for(const m of $('article').querySelectorAll('mark')){const id=+m.dataset.m;if(seen.has(id))continue;seen.add(id);
@@ -566,17 +581,19 @@ function pdfBlocks(){
   const notes=[],num=new Map(),blocks=[{k:'h1',t:doc.title},{k:'src',t:[doc.url,lang==='orig'?'':lang,'Notes made with YText',new Date().toLocaleDateString()].filter(Boolean).join(' · ')}];
   for(const s of secs()){
     if(s.h)blocks.push({k:'h2',t:s.h});
-    for(const p of s.ps){const toks=[];
-      p.forEach((r,ri)=>{
+    for(const p of s.ps){const b=B(p),rs=b.r;
+      if(b.k==='h3'){blocks.push({k:'h3',t:rs.map(r=>r.t).join('').trim()});continue}
+      const toks=[];
+      rs.forEach((r,ri)=>{
         for(const w of r.t.split(/(?<=\s)/))if(w){if(w.length>30)for(const ch of Array.from(w))toks.push({t:ch,m:r.m});else toks.push({t:w,m:r.m})}  // no-space scripts split by character
         const n=r.m&&doc.notes[r.m];
-        if(n&&n.text&&!p.slice(ri+1).some(x=>x.m===r.m)){if(!num.has(r.m)){num.set(r.m,num.size+1);notes.push({k:num.get(r.m),c:n.c||1,q:p.filter(x=>x.m===r.m).map(x=>x.t).join(' '),n:n.text})}toks.push({sup:num.get(r.m)})}
+        if(n&&n.text&&!rs.slice(ri+1).some(x=>x.m===r.m)){if(!num.has(r.m)){num.set(r.m,num.size+1);notes.push({k:num.get(r.m),c:n.c||1,q:rs.filter(x=>x.m===r.m).map(x=>x.t).join(' '),n:n.text})}toks.push({sup:num.get(r.m)})}
       });
-      blocks.push({k:'p',toks})}}
+      blocks.push({k:'p',cls:b.k==='li'?'li l'+(b.l||0)+(b.n?' num':''):'',toks})}}
   if(notes.length){blocks.push({k:'h2',t:'My notes'});for(const n of notes)blocks.push({k:'note',n})}
   return blocks;
 }
-function paraFrom(toks){const p=el('p');let cur=null;
+function paraFrom(toks,cls){const p=el('p',cls||null);let cur=null;
   for(const x of toks){
     if(x.sup!=null){p.append(el('sup',null,'['+x.sup+']'));cur=null;continue}
     if(x.m){if(!cur||cur.dataset.m!=String(x.m)){cur=el('mark','c'+((doc.notes[x.m]||{}).c||1));cur.dataset.m=x.m;p.append(cur)}cur.append(x.t)}
@@ -592,20 +609,20 @@ function layoutPages(blocks,stage){
     if(b.k==='p'){
       let toks=b.toks;
       while(toks.length){
-        const p=paraFrom(toks);inner.append(p);if(!overflows())break;
+        const p=paraFrom(toks,b.cls);inner.append(p);if(!overflows())break;
         // binary search: how many words fit on this page?
         let lo=0,hi=toks.length-1;
-        while(lo<hi){const mid=Math.ceil((lo+hi)/2);p.replaceWith(paraFrom(toks.slice(0,mid)));const q=inner.lastElementChild;if(overflows()){q.replaceWith(p);hi=mid-1}else{q.replaceWith(p);lo=mid}}
+        while(lo<hi){const mid=Math.ceil((lo+hi)/2);p.replaceWith(paraFrom(toks.slice(0,mid),b.cls));const q=inner.lastElementChild;if(overflows()){q.replaceWith(p);hi=mid-1}else{q.replaceWith(p);lo=mid}}
         if(lo<3&&inner.children.length>1){p.remove();newPage();continue}   // don't leave 1-2 words alone at a page end
-        const fit=Math.max(lo,1);p.replaceWith(paraFrom(toks.slice(0,fit)));toks=toks.slice(fit);if(toks.length)newPage();
+        const fit=Math.max(lo,1);p.replaceWith(paraFrom(toks.slice(0,fit),b.cls));toks=toks.slice(fit);if(toks.length)newPage();
       }
       continue}
     let e;
-    if(b.k==='h1')e=el('h1',null,b.t);else if(b.k==='src')e=el('div','src',b.t);else if(b.k==='h2')e=el('h2',null,b.t);
+    if(b.k==='h1')e=el('h1',null,b.t);else if(b.k==='src')e=el('div','src',b.t);else if(b.k==='h2')e=el('h2',null,b.t);else if(b.k==='h3')e=el('h3',null,b.t);
     else{e=el('div','nl c'+b.n.c);e.append(el('q',null,`[${b.n.k}] ${b.n.q}`),el('div',null,b.n.n))}
     inner.append(e);
     // a heading needs room for at least two lines after it; anything else just has to fit
-    if(overflows()||(b.k==='h2'&&room()<60)){if(inner.children.length>1){e.remove();newPage();inner.append(e)}}
+    if(overflows()||((b.k==='h2'||b.k==='h3')&&room()<60)){if(inner.children.length>1){e.remove();newPage();inner.append(e)}}
   }
   pages.forEach((pg,i)=>{const ft=el('div','ft');ft.append(el('span',null,doc.title.length>70?doc.title.slice(0,70)+'…':doc.title),el('span',null,`${i+1} / ${pages.length}`));pg.append(ft)});
   return pages;
@@ -619,6 +636,10 @@ const PAGE_CSS=`.pg,.pg *{box-sizing:border-box;min-width:0}
 .pg .src{font:13px/1.45 Inter,sans-serif;color:#5b636b;margin:0 0 26px;overflow-wrap:anywhere}
 .pg h2{font-size:22px;line-height:1.3;margin:26px 0 10px;font-weight:700}
 .pg p{margin:0 0 14px;overflow-wrap:break-word}
+.pg h3{font-size:18.5px;line-height:1.3;margin:18px 0 8px;font-weight:700}
+.pg p.li{position:relative;padding-left:22px;margin:0 0 8px}.pg p.li::before{content:"•";position:absolute;left:6px;color:#0b5d63;font-weight:700}
+.pg p.li.l1{padding-left:44px;margin-bottom:6px}.pg p.li.l1::before{content:"–";left:27px}
+.pg p.li.num::before{content:none}.pg h2{color:#0b5d63}
 .pg mark{color:#1b1b1b;background:#ffe873;border-radius:2px;padding:1px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .pg mark.c2{background:#bdf0c6}.pg mark.c3{background:#ffcce0}.pg mark.c4{background:#c4e3ff}.pg mark::after{content:none}
 .pg sup{font:700 11px Inter,sans-serif;color:#0b5d63;margin-left:1px}
@@ -688,6 +709,10 @@ const setFs=v=>{v=Math.max(15,Math.min(26,v));document.documentElement.style.set
 setFs(store.get('ytext:fs')||19);
 $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>setFs((store.get('ytext:fs')||19)+1);
 $('pdfBtn').onclick=pdf;
+$('redoBtn').onclick=()=>{const b=$('redoBtn');
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again: your highlights on this text will be removed';return}
+  delete b.dataset.sure;b.textContent='Redo as topic notes';
+  doc.ai={};doc.notes={};delete doc.aiParts;lang='orig';$('lang').value='orig';saveDoc();render()};
 renderLib();
 
 // ---------------------------------------------------------------- personal code (asked once, on first open)
