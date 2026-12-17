@@ -80,3 +80,10 @@ def test_leftover_words_are_repaired(fake_gemini):
     sent.clear()
     replies["gemini-3.0-flash"] = [ok(leaky), ok(TA)]
     assert c.post("/api/task", json={"task": "translate_text", "to": "Tamil", "text": "## " + ML + "\n- " + ML}).json()["text"] == leaky
+
+
+def test_leftovers_in_any_wrong_alphabet():
+    assert L.leftover_words("- এখানকার குடிமக்கள் " + TA, ML, "Tamil") == ["এখানকার"]          # stray Bengali
+    assert L.leftover_words("- ஒரு Startup Founder-ம் " + TA, ML, "Tamil") == []                 # English terms are fine
+    assert L.leftover_words(EN + " കൂടിയാണ്", ML, "English") == ["കൂടിയാണ്"]
+    assert L.leftover_words("光合作用是植物利用光能的过程 Market Feed", EN, "Chinese") == []

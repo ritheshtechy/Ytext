@@ -135,15 +135,26 @@ def check_translation(target: str, answer: str, source: str = "") -> bool:
 
 
 def leftover_words(answer: str, source: str, target: str) -> list[str]:
-    """Words of the answer still written in the source's script (e.g. a Malayalam word inside a Tamil translation)."""
-    src, share = dominant(source)
+    """Words of the answer in the wrong alphabet: still in the original language (a Malayalam word inside a Tamil
+    translation) or in some third one (a stray Bengali word). English words in Latin letters are allowed in
+    non-Latin languages (technical terms); for a Latin-script target, any non-Latin word counts."""
     script = language_script(target)
-    if not src or share < 0.6 or src == script or src in ALSO.get(script or "", ()):
-        return []
+    if script is None:
+        src, share = dominant(source)
+        if not src or share < 0.6:
+            return []
+        bad = lambda s: s == src  # unknown target: only the original language's letters are leftovers
+    else:
+        ok = {script, *ALSO.get(script, ()), "latin"}
+        bad = lambda s: s not in ok
     words = []
-    for w in re.findall(r"[\w\u0900-\u0DFF]+", re.sub(r"⟦/?\d*⟧", " ", answer)):
+    # split on spaces and punctuation only: Indic vowel signs are part of a word, not separators
+    for w in re.split(r"[\s,.;:!?()\[\]{}\"'“”‘’|/\\#*_<>=+-]+", re.sub(r"⟦/?\d*⟧", " ", answer)):
         c, n = counts(w)
-        if n >= 2 and c.get(src, 0) >= 2 and w not in words:
+        if n < 2 or not c:
+            continue
+        s = max(c, key=c.get)
+        if bad(s) and c[s] >= 2 and w not in words:
             words.append(w)
     return words
 
