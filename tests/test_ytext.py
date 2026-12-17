@@ -75,7 +75,7 @@ def fake_claude(monkeypatch):
 def test_api_endpoints(monkeypatch, fake_claude):
     c = TestClient(server.app)
     assert c.get("/api/health").json() == {"ok": True, "app": "ytext", "access_code": False, "ai": server.ai_provider(),
-                                          "user_codes": False}
+                                          "user_codes": False, "signup": False, "seats_left": 0}
     assert "YText" in c.get("/").text
     assert c.post("/api/transcript", json={"url": "https://vimeo.com/1"}).status_code == 400
     calls = []

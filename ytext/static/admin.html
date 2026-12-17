@@ -48,9 +48,9 @@ pre{background:var(--card);padding:12px;border-radius:8px;white-space:pre-wrap}
 <h2>Today's batches</h2>
 <div class="scroll"><table><thead><tr><th>Batch</th><th>Your time</th><th>Pool</th><th>Carried in</th><th>Used</th><th>Left</th></tr></thead><tbody id="batches"></tbody></table></div>
 <h2>Users</h2>
-<div class="scroll"><table><thead><tr><th>Name</th><th>Code</th><th>Left now</th><th>B1</th><th>B2</th><th>B3</th><th>B4</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
-<h2>Add users</h2>
-<p class="hint">One name per line. Each gets a personal 6-digit code to type the first time they open YText.</p>
+<div class="scroll"><table><thead><tr><th>Name</th><th>Code</th><th>Last used</th><th>Left now</th><th>B1</th><th>B2</th><th>B3</th><th>B4</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
+<h2>Add users yourself (optional)</h2>
+<p class="hint">People normally get their code in the app. You can also make codes here: one name per line. To free a seat, turn someone off.</p>
 <textarea id="names" placeholder="Ravi&#10;Priya&#10;Arjun"></textarea>
 <div class="row"><button class="p" id="add">Create codes</button></div>
 <pre id="created" hidden></pre>
@@ -64,6 +64,7 @@ const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 let key='';try{key=localStorage.getItem('ytext:admin')||''}catch(e){}
 const time=s=>new Date(s*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 const hrs=r=>(r/7).toFixed(1)+' h';
+const ago=s=>{s=Math.max(0,s);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}d`:h?`${h}h`:`${m}m`};
 function msg(t,err){const m=$('msg');m.style.display=t?'block':'none';m.textContent=t||'';m.classList.toggle('err',!!err)}
 async function call(path,opt={}){
   const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json','X-YText-Admin':key,...(opt.headers||{})}});
@@ -77,7 +78,8 @@ async function load(){
     const p=s.plan,cards=$('cards');cards.textContent='';
     const card=(big,small)=>{const c=el('div','card');c.append(el('b',null,big),el('span',null,small));cards.append(c)};
     card(p.d.toLocaleString(),`requests a day for everyone (90% of Google's ${p.google_daily.toLocaleString()})`);
-    card(String(p.users),'active users');
+    card(`${s.active} of ${s.max_users}`,s.signup?'seats taken · people get codes in the app':'seats taken · sign-up in the app is off');
+    card(String(p.users),'used YText in the last 7 days (shares are split among them)');
     card(Math.floor(p.base)+' · '+hrs(p.base),'each user per batch (requests · lecture)');
     card(Math.floor(p.cap)+' · '+hrs(p.cap),'most one user can get in a batch');
     card('Batch '+(p.batch+1)+' of 4','until '+time(p.batch_end)+' · resets at '+time(p.reset_at));
@@ -91,6 +93,7 @@ async function load(){
     const ub=$('users');ub.textContent='';
     for(const u of s.users){
       const tr=el('tr',u.active?'':'off');tr.append(el('td',null,u.name),el('td','code',u.code));
+      tr.append(el('td',null,u.last_seen?ago(Date.now()/1000-u.last_seen)+' ago':'never'));
       tr.append(el('td','now',u.active?`${u.now.left} (${u.now.lecture_hours_left} h)`:'off'));
       u.used.forEach(n=>tr.append(el('td',null,String(n))));
       const td=el('td');const tog=el('button',null,u.active?'Turn off':'Turn on');
@@ -98,7 +101,7 @@ async function load(){
       const del=el('button',null,'Delete');
       del.onclick=async()=>{if(del.dataset.sure){try{await call('api/admin/users/'+u.code,{method:'DELETE'});load()}catch(e){msg(e.message,true)}}else{del.dataset.sure=1;del.textContent='Tap again to delete'}};
       td.append(tog,' ',del);tr.append(td);ub.append(tr)}
-    if(!s.users.length){const tr=el('tr');const td=el('td',null,'No users yet: add them below. Until then YText is open to everyone, with the simple hourly limits.');td.colSpan=8;tr.append(td);ub.append(tr)}
+    if(!s.users.length){const tr=el('tr');const td=el('td',null,s.signup?'Nobody has signed up yet. People get their code the first time they open YText.':'No users yet: add them below. Until then YText is open to everyone, with the simple hourly limits.');td.colSpan=9;tr.append(td);ub.append(tr)}
   }catch(e){msg(e.message,true)}
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();key=$('key').value.trim();try{localStorage.setItem('ytext:admin',key)}catch(err){}load()};

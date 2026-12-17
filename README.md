@@ -89,8 +89,11 @@ servers. This doesn't affect the Android app, which takes transcripts on the pho
 your own computer can do it with `faster-whisper` installed.
 
 ## Personal codes and fair-use batches
-For a fixed group (for example 20 people), each person gets a **personal 6-digit code**, typed once when they
-first open YText, and the day's free AI allowance is shared fairly:
+For a group of up to 20 people (`YTEXT_MAX_USERS`), each person has a **personal 6-digit code**. The first time
+someone opens YText they tap **Get my code** (YText creates it in the app; a few per internet connection per hour)
+or **I already have a code**. When all seats are taken, new people are told YText is full; the owner frees a seat by
+turning someone off on the owner page. `YTEXT_SIGNUP=off` switches in-app sign-up off (then only the owner makes
+codes). The day's free AI allowance is shared fairly:
 
 - The day starts at Google's reset (midnight US Pacific: 1:30 PM India time in winter, 12:30 PM in summer) and is
   split into **4 batches of 6 hours**.
@@ -99,7 +102,7 @@ first open YText, and the day's free AI allowance is shared fairly:
 - **Which AI answers:** quality first. Gemini **Flash** (20 a day each), then **Flash-Lite** (500 a day each), then
   **Gemma 4 31B / 26B** as the large free base (14,400 a day each, but only about 16K tokens a minute, so 2-3 lecture
   parts a minute each). A busy or used-up model is skipped. Suggested `YTEXT_DAILY_REQUESTS`: 3000.
-- Each user's **share per batch** = D ÷ 4 ÷ users. What the group leaves unused **carries over** to the next batch,
+- Each user's **share per batch** = D ÷ 4 ÷ users who used YText in the last 7 days. What the group leaves unused **carries over** to the next batch,
   shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
   first-come (within that cap), since Google resets afterwards. The day never goes above D.
 - About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
@@ -111,10 +114,8 @@ first open YText, and the day's free AI allowance is shared fairly:
    example at https://neon.tech), copy its connection string (`postgresql://…`), and add it on Render as
    `DATABASE_URL`.
 2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `3000`.
-3. Open `https://<your-server>/admin.html`, enter the owner password, type the 20 names, press **Create codes**,
-   and send each person their code. The page shows each batch, everyone's use, and lets you turn users off.
-
-Until the first user is created, YText works as before with no codes.
+3. Open `https://<your-server>/admin.html` with the owner password to see seats, each batch and everyone's use,
+   and to turn users off. You can also create codes there yourself.
 
 ## Android app
 `app/` holds YText as an Android app. It takes transcripts on the phone itself (no YouTube blocking, no proxy),

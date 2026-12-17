@@ -162,3 +162,61 @@ def test_server_codes_allowance_and_refund(monkeypatch):
     assert st["plan"]["d"] == 72 and st["users"][0]["now"]["left"] == 0 and sum(st["users"][0]["used"]) == 18
     assert c.post(f"/api/admin/users/{code}", json={"active": False}, headers={"X-YText-Admin": "owner-secret"}).status_code == 200
     assert c.get("/api/health").json()["user_codes"] is False   # nobody active: codes off again
+
+
+def test_in_app_signup(monkeypatch):
+    monkeypatch.setattr(server, "SIGNUP", True)
+    monkeypatch.setattr(server, "MAX_USERS", 3)
+    monkeypatch.setattr(server, "limiter", server.Limiter())
+    monkeypatch.setenv("YTEXT_DAILY_REQUESTS", "1000")
+    monkeypatch.setattr(server, "ask_ai", lambda p: "clean")
+    c = TestClient(server.app)
+    h = c.get("/api/health").json()
+    assert h["user_codes"] is True and h["signup"] is True and h["seats_left"] == 3
+    body = {"task": "readable", "text": "um hello"}
+    assert c.post("/api/task", json=body).json()["detail"] == "user_code"   # sign-up on: AI needs a code from the start
+    ip = lambda n: {"True-Client-IP": f"10.0.0.{n}"}
+    r = c.post("/api/signup", json={"name": "  Priya  "}, headers=ip(1)).json()
+    assert r["name"] == "Priya" and len(r["code"]) == 6 and r["code"].isdigit()
+    assert c.post("/api/task", json=body, headers={"X-YText-User": r["code"]}).json()["text"] == "clean"
+    assert c.post("/api/signup", json={}, headers=ip(2)).json()["name"] == "User 2"     # a name is optional
+    # a few per connection per hour
+    for _ in range(2):
+        c.post("/api/signup", json={"name": "x"}, headers=ip(3))
+    assert c.get("/api/health").json()["seats_left"] == 0
+    r = c.post("/api/signup", json={"name": "late"}, headers=ip(4))
+    assert r.status_code == 409 and "full" in r.json()["detail"]                       # seats full
+    # the owner frees a seat by turning someone off
+    q = server.quota()
+    q.store.set_user(q.store.users()[-1]["code"], active=False)
+    assert c.post("/api/signup", json={"name": "late"}, headers=ip(4)).status_code == 200
+    # with free seats, one connection can still only create a few codes an hour
+    monkeypatch.setattr(server, "MAX_USERS", 50)
+    assert [c.post("/api/signup", json={"name": "spam"}, headers=ip(5)).status_code for _ in range(4)] == [200, 200, 200, 429]
+    monkeypatch.setattr(server, "SIGNUP", False)
+    assert c.post("/api/signup", json={"name": "x"}).status_code == 403
+
+
+def test_shares_count_only_recent_users(q):
+    codes = users(q, 20)
+    now = at("2026-12-17T15:00:00")
+    for c in codes[5:]:          # 15 people signed up weeks ago and never came back
+        q.store.touch(c, now - 30 * 86400)
+    a = q.allowance(codes[0], now)
+    assert a["users"] == 5 and a["base"] == 90 and a["left"] == 90   # 1800 / 4 / 5
+    q.reserve(codes[6], now)     # one of them comes back: counts again at once
+    assert q.allowance(codes[0], now)["users"] == 6
+
+
+def test_old_database_without_last_seen(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE ytext_users (code TEXT PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, "
+                "created REAL NOT NULL)")
+    con.execute("INSERT INTO ytext_users VALUES ('123456', 'Old user', 1, 0)")
+    con.commit(); con.close()
+    st = Q.Store(url="", path=path)        # the new column is added, old users are kept
+    assert st.users()[0]["code"] == "123456" and st.users()[0]["last_seen"] is None
+    st.touch("123456")
+    assert st.recent_users() == 1

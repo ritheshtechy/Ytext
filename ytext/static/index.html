@@ -51,7 +51,11 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 #gate h1{font-size:34px;margin-bottom:10px}#gate p{opacity:.92;margin:0 0 18px}
 #gateForm{display:flex;gap:10px;flex-wrap:wrap}#ucode{flex:1 1 200px;border:0;background:#fff;color:#14161a;font:600 28px/1 Inter,sans-serif;letter-spacing:10px;text-align:center;min-height:60px}
 #gateForm button{min-height:60px;background:#fff;color:#0b5d63;border:0;padding:0 22px}
-.gmsg{min-height:1.5em;font-weight:600;color:#ffd7d2}#gate .hint{color:#ffffffbb}
+.gmsg{min-height:1.5em;font-weight:600;color:#ffd7d2}
+#signForm{display:flex;gap:10px;flex-wrap:wrap}#uname{flex:1 1 200px;border:0;background:#fff;color:#14161a;font-size:19px;min-height:60px}
+#signForm button,#doneForm button{min-height:60px;background:#fff;color:#0b5d63;border:0;padding:0 22px}
+.bigcode{font:700 44px/1 Inter,sans-serif;letter-spacing:12px;background:#fff;color:#0b5d63;border-radius:12px;padding:18px 0 18px 12px;text-align:center;margin:0 0 18px}
+.glink{background:none;border:0;color:#fff;text-decoration:underline;padding:0;min-height:44px;font-weight:600}#gate .hint{color:#ffffffbb}
 .meb{font-size:26px;font-family:"Libre Caslon Text",serif;color:var(--ink);display:block;margin:4px 0}
 .use{border-top:1px solid var(--rule);margin-top:18px;padding-top:14px}.use h3{font-size:21px;margin-bottom:6px}
 .um{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--rule)}.um b{font-size:15px}.um small{grid-column:1/-1;color:var(--mut);font-size:14px}
@@ -127,10 +131,22 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <div class="gbox">
 <div class="glogo"><b>Y</b>Text</div>
 <h1>Welcome to YText</h1>
+<div id="gNew" hidden>
+<p>New here? Get your personal 6-digit code. It takes a second.</p>
+<form id="signForm"><input id="uname" maxlength="40" autocomplete="name" placeholder="Your name" aria-label="Your name"><button class="p" id="signGo">Get my code</button></form>
+</div>
+<div id="gHave">
 <p>Enter your personal 6-digit code. You only need to do this once.</p>
 <form id="gateForm"><input id="ucode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" aria-label="Your 6-digit code"><button class="p" id="gateGo">Continue</button></form>
+</div>
+<div id="gDone" hidden>
+<p>Your personal YText code:</p>
+<div class="bigcode" id="newCode"></div>
+<p><b>Write it down or take a screenshot.</b> You'll need it if you reinstall YText or use another phone. You can also see it any time in Settings.</p>
+<form id="doneForm"><button class="p" id="gCont">Start using YText</button></form>
+</div>
 <p class="gmsg" id="gateMsg"></p>
-<p class="hint">Don't have a code? Ask the person who gave you YText.</p>
+<p class="hint"><button type="button" class="glink" id="gSwitch">I already have a code</button></p>
 </div>
 </section>
 <div id="status" role="status"><div class="w"><span id="smsg"></span><span id="sAct"></span><div class="bar"><i id="sbar"></i></div></div></div>
@@ -677,10 +693,26 @@ renderLib();
 // ---------------------------------------------------------------- personal code (asked once, on first open)
 function serverBase(){return mode==='app'?(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,''):'.'}
 async function getJSON(path,headers){const r=await (mode==='app'?YT.net:fetch)(serverBase()+'/'+path,{headers:headers||{}});return {r,j:await r.json().catch(()=>({}))}}
-function showGate(msg){$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('ucode').value='';setTimeout(()=>$('ucode').focus(),50)}
+let gateHealth=null;
+function gateView(v){$('gNew').hidden=v!=='new';$('gHave').hidden=v!=='have';$('gDone').hidden=v!=='done';
+  $('gSwitch').hidden=v==='done'||!(gateHealth&&gateHealth.signup);$('gSwitch').textContent=v==='have'?'I\'m new: get my code':'I already have a code';
+  setTimeout(()=>{const f=v==='new'?$('uname'):v==='have'?$('ucode'):null;if(f)f.focus()},50)}
+function showGate(msg){$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('ucode').value='';
+  const canSign=gateHealth&&gateHealth.signup&&gateHealth.seats_left>0;
+  gateView(canSign&&!msg?'new':'have');
+  if(gateHealth&&gateHealth.signup&&!gateHealth.seats_left&&!msg)$('gateMsg').textContent='YText is full right now. If you already have a code, enter it here.'}
 async function checkGate(health){  // health: the server's /api/health answer
+  gateHealth=health||gateHealth;
   if(health&&health.user_codes&&!store.get('ytext:user'))showGate('');
 }
+$('gSwitch').onclick=()=>{$('gateMsg').textContent='';gateView($('gHave').hidden?'have':'new')};
+$('signForm').onsubmit=async e=>{e.preventDefault();$('signGo').disabled=true;$('gateMsg').textContent='Creating your code…';
+  try{const j=await api('api/signup',{name:$('uname').value.trim()});
+    store.set('ytext:user',j.code);$('newCode').textContent=j.code;$('gateMsg').textContent='';gateView('done');
+    status(`Welcome, ${j.name}!`,null)}
+  catch(err){$('gateMsg').textContent=/fetch|Network|reach/i.test(err.message)?'Couldn\'t reach YText. Check your internet and try again (the server may take a minute to wake up).':err.message}
+  finally{$('signGo').disabled=false}};
+$('doneForm').onsubmit=e=>{e.preventDefault();$('gate').hidden=true};
 $('ucode').oninput=()=>{$('ucode').value=$('ucode').value.replace(/\D/g,'').slice(0,6)};
 $('gateForm').onsubmit=async e=>{e.preventDefault();const v=$('ucode').value;
   if(!/^\d{6}$/.test(v)){$('gateMsg').textContent='The code has 6 digits.';return}

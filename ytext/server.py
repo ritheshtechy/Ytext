@@ -149,6 +149,9 @@ _cache: OrderedDict = OrderedDict()
 
 # ------------------------------------------------------------------ personal codes and fair-use batches (quota.py)
 ADMIN_KEY = os.environ.get("YTEXT_ADMIN_KEY", "")
+SIGNUP = os.environ.get("YTEXT_SIGNUP", "on").lower() not in ("off", "0", "no", "false")  # users create codes in the app
+MAX_USERS = int(os.environ.get("YTEXT_MAX_USERS", "20"))
+SIGNUPS_PER_HOUR = int(os.environ.get("YTEXT_SIGNUPS_PER_HOUR", "3"))  # per internet connection
 _quota: Optional[Quota] = None
 
 
@@ -159,10 +162,15 @@ def quota() -> Quota:
     return _quota
 
 
+def codes_required() -> bool:
+    """Personal codes are needed for AI when sign-up in the app is on, or when the owner has created codes."""
+    return SIGNUP or quota().enabled()
+
+
 def user_of(request: Request) -> Optional[str]:
-    """With personal codes switched on (any active user exists), every AI request needs a valid code."""
+    """With personal codes switched on, every AI request needs a valid code."""
     q = quota()
-    if not q.enabled():
+    if not codes_required():
         return None
     code = (request.headers.get("x-ytext-user") or "").strip()
     u = q.store.user(code) if code.isdigit() and len(code) == 6 else None
@@ -510,10 +518,31 @@ def usage_report(request: Request):
 @app.get("/api/health")
 def health():
     try:
-        codes = quota().enabled()
+        codes = codes_required()
+        seats_left = max(0, MAX_USERS - quota().store.active_count()) if SIGNUP else 0
     except Exception:
-        codes = False
-    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE), "ai": ai_provider(), "user_codes": codes}
+        codes, seats_left = False, 0
+    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE), "ai": ai_provider(), "user_codes": codes,
+            "signup": SIGNUP and codes, "seats_left": seats_left}
+
+
+class SignUp(BaseModel):
+    name: str = Field("", max_length=60)
+
+
+@app.post("/api/signup")
+def signup(body: SignUp, request: Request):
+    """A new user gets their personal 6-digit code from the app itself, while seats are free."""
+    guard(request)
+    if not SIGNUP:
+        raise HTTPException(403, "Sign-up is closed. Ask the owner of this YText for a code.")
+    q = quota()
+    if q.store.active_count() >= MAX_USERS:
+        raise HTTPException(409, f"YText is full right now ({MAX_USERS} people). Ask the owner, or try again later.")
+    limiter.check("signup", visitor(request), SIGNUPS_PER_HOUR)
+    name = " ".join(body.name.split())[:60] or f"User {q.store.active_count() + 1}"
+    u = q.store.add_user(name)
+    return {"code": u["code"], "name": u["name"]}
 
 
 @app.get("/api/me")
@@ -524,6 +553,7 @@ def me(request: Request):
     code = user_of(request)
     if code is None:
         return {"user_codes": False}
+    q.store.touch(code)
     return {"user_codes": True, "code": code, "name": q.store.user(code)["name"], **q.allowance(code)}
 
 
@@ -551,7 +581,8 @@ def admin_state(request: Request):
     return {"plan": {k: v for k, v in p.items() if k != "per_user"}, "users": users,
             "storage": "online database" if q.store.pg else ("local file" if q.store.persistent else
                        "temporary (add DATABASE_URL so codes and counts survive restarts)"),
-            "learned": q.store.learned_limits()}
+            "learned": q.store.learned_limits(),
+            "signup": SIGNUP, "max_users": MAX_USERS, "active": q.store.active_count()}
 
 
 @app.post("/api/admin/users")

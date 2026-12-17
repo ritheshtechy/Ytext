@@ -4,7 +4,7 @@ The day (Google's: from midnight US Pacific, 1:30 PM India time in winter) is sp
 
   D      requests the whole group may use per day (YTEXT_DAILY_REQUESTS, else learned from Google's
          limits as they are reached, else a cautious default), with a 10% margin kept spare
-  N      active users
+  N      active users who used YText in the last 7 days (people who signed up and stopped don't shrink the shares)
   base   D / 4 / N: each user's own share of a batch
   carry  what the group left unused in the previous batch; it is shared equally in the next batch
   cap    nobody gets more than 3 x base in one batch
@@ -33,6 +33,7 @@ CAP = 3
 MARGIN = 0.9
 DEFAULT_DAILY = 400            # Google's daily total assumed until it's set or learned
 REQUESTS_PER_LECTURE_HOUR = 7
+RECENT_DAYS = 7               # a user counts in the shares if they used YText in this many days
 
 
 class LimitReached(Exception):
@@ -108,12 +109,26 @@ class Store:
         self.q("CREATE TABLE IF NOT EXISTS ytext_models (day TEXT NOT NULL, model TEXT NOT NULL, "
                "requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, model))")
         self.q("CREATE TABLE IF NOT EXISTS ytext_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+        try:  # added later: when each user last used YText
+            self.q("ALTER TABLE ytext_users ADD COLUMN last_seen REAL")
+        except Exception:
+            pass
 
     # users
     def users(self, active_only: bool = False) -> list[dict]:
-        rows = self.q("SELECT code, name, active, created FROM ytext_users" + (" WHERE active = 1" if active_only else "")
-                      + " ORDER BY created, name")
-        return [{"code": r[0], "name": r[1], "active": bool(r[2]), "created": r[3]} for r in rows]
+        rows = self.q("SELECT code, name, active, created, last_seen FROM ytext_users" +
+                      (" WHERE active = 1" if active_only else "") + " ORDER BY created, name")
+        return [{"code": r[0], "name": r[1], "active": bool(r[2]), "created": r[3], "last_seen": r[4]} for r in rows]
+
+    def touch(self, code: str, now: Optional[float] = None) -> None:
+        self.q("UPDATE ytext_users SET last_seen = ? WHERE code = ?", (time.time() if now is None else now, code))
+
+    def recent_users(self, now: Optional[float] = None) -> int:
+        since = (time.time() if now is None else now) - RECENT_DAYS * 86400
+        return self.q("SELECT COUNT(*) FROM ytext_users WHERE active = 1 AND last_seen >= ?", (since,))[0][0]
+
+    def active_count(self) -> int:
+        return self.q("SELECT COUNT(*) FROM ytext_users WHERE active = 1")[0][0]
 
     def user(self, code: str) -> Optional[dict]:
         rows = self.q("SELECT code, name, active FROM ytext_users WHERE code = ?", (code,))
@@ -127,7 +142,8 @@ class Store:
             code = f"{secrets.randbelow(900000) + 100000}"
             if code not in taken:
                 break
-        self.q("INSERT INTO ytext_users (code, name, active, created) VALUES (?, ?, 1, ?)", (code, name, time.time()))
+        self.q("INSERT INTO ytext_users (code, name, active, created, last_seen) VALUES (?, ?, 1, ?, ?)",
+               (code, name, time.time(), time.time()))
         return {"code": code, "name": name, "active": True}
 
     def set_user(self, code: str, active: Optional[bool] = None, name: Optional[str] = None) -> None:
@@ -198,8 +214,7 @@ class Quota:
         t = day_info(now)
         google, source = self.google_daily()
         d = math.floor(google * MARGIN)
-        users = self.store.users(active_only=True)
-        n = max(1, len(users))
+        n = max(1, self.store.recent_users(now))
         base = d / BATCHES / n
         per_batch = [0] * BATCHES
         per_user = {}
@@ -240,6 +255,7 @@ class Quota:
     def reserve(self, code: str, now: Optional[float] = None) -> tuple[str, int]:
         """Take one request from the user's allowance before asking the AI; give it back if the AI fails."""
         with self.lock:
+            self.store.touch(code, now)
             a = self.allowance(code, now)
             if a["left"] < 1:
                 raise LimitReached(a)
