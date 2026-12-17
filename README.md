@@ -39,6 +39,42 @@ on a phone on the same Wi-Fi. Videos you open stay saved in that phone's browser
 | "Sign in to confirm you're not a bot" | export `cookies.txt` from your browser and set `YTEXT_COOKIES=/path/to/cookies.txt` |
 | Videos without captions | `pip install faster-whisper` and YText transcribes the audio itself (needs ffmpeg; slower) |
 
+## Put YText online
+The repository is ready for **Render** (free to start; `render.yaml` holds the settings). The included `Dockerfile`
+also works on any other host that runs containers (Railway, Fly.io, Google Cloud Run…).
+
+1. Sign up at https://render.com with your GitHub account.
+2. In Render: **New → Blueprint**, pick the `Ytext` repository and the branch that holds YText.
+3. Render asks for the settings below. Fill them in, then press **Apply**.
+4. After a few minutes your site is live at an address like `https://ytext-xxxx.onrender.com`.
+
+| Setting | What to put |
+|---|---|
+| `ANTHROPIC_API_KEY` | Your Claude API key (required). It stays in Render, never in the code. |
+| `YTEXT_ACCESS_CODE` | Optional. Set a code to let only people you give it to use the site; leave empty for public. |
+| `YTEXT_MODEL` | `claude-opus-5-5` (default, best quality) or `claude-sonnet-5-5` (about half the price). |
+| `YTEXT_AI_PER_DAY` | Whole-site cap on AI requests per day, so your Claude bill can't run away (default 3000). |
+| `WEBSHARE_PROXY_USERNAME` / `_PASSWORD` | Only if "Take transcript" fails online (see below). |
+
+**Protections built in:** the server only performs YText's own jobs (rewrite a transcript, translate text,
+translate lines), so it can't be used as a free general chatbot on your key. Each visitor is limited per hour
+(`YTEXT_AI_PER_HOUR`, default 150 AI requests; `YTEXT_TRANSCRIPTS_PER_HOUR`, default 40), and the whole site per day.
+
+**If "Take transcript" fails online:** YouTube often blocks requests coming from hosting companies' servers
+(it works fine on your own computer). The fix is a "residential" proxy: create a Webshare account
+(https://www.webshare.io, choose a *Residential* plan), and add its proxy username and password as
+`WEBSHARE_PROXY_USERNAME` / `WEBSHARE_PROXY_PASSWORD` in Render. Any other proxy works too: set `YTEXT_PROXY_URL`
+to `http://user:password@host:port`.
+
+**Costs to expect:** Render's free plan costs nothing but sleeps when unused (the first visit then takes about a
+minute); its paid plan stays awake. Claude is billed per use on your key: AI mode on a one-hour lecture (about
+9,000 spoken words) costs roughly $0.30 with `claude-opus-5-5` or $0.15 with `claude-sonnet-5-5`, and each
+translation about the same again (more for languages like Hindi or Tamil, which take more tokens). Opening a
+video again costs nothing: results are saved on the reader's device. A residential proxy, if needed, is a few dollars a month.
+
+**Videos without captions** can't be read by the online version (listening to audio needs a much bigger server);
+visitors see a clear message. The version on your own computer can do it with `faster-whisper` installed.
+
 ## Online preview
 `ytext/static/index.html` also runs as a hosted page with no server. There it can't fetch from YouTube (browsers
 block that), so you paste the transcript instead; everything else works the same.

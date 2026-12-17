@@ -1,0 +1,21 @@
+# Render Blueprint: Render reads this when you connect the repository (Dashboard -> New -> Blueprint).
+services:
+  - type: web
+    name: ytext
+    runtime: docker
+    plan: free            # free servers sleep when idle and take ~1 minute to wake; "starter" stays awake
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false        # Render asks you for it; it is never stored in the repository
+      - key: YTEXT_MODEL
+        value: claude-opus-5-5
+      - key: YTEXT_ACCESS_CODE
+        sync: false        # optional: leave empty for a fully public site
+      - key: YTEXT_AI_PER_DAY
+        value: "3000"
+      - key: WEBSHARE_PROXY_USERNAME
+        sync: false        # optional: only if YouTube blocks the server (see README)
+      - key: WEBSHARE_PROXY_PASSWORD
+        sync: false

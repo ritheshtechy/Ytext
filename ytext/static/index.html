@@ -119,6 +119,7 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <input id="link" type="url" placeholder="Paste a YouTube link — https://youtu.be/…" aria-label="YouTube link" autocomplete="off">
 <button type="submit" id="takeBtn">Take transcript</button>
 </form>
+<form id="codeBox" class="take" hidden style="margin-top:14px"><input id="code" type="text" placeholder="Access code" aria-label="Access code" autocomplete="off"><button type="submit">Save code</button><p class="note" id="codeMsg" style="flex-basis:100%;margin:0"></p></form>
 <div id="previewBox" hidden>
 <p class="note">You're using the online preview, which can't fetch from YouTube itself. Paste the transcript instead: on the video page, click <b>…more</b> → <b>Show transcript</b>, then copy all the lines. The full YText app fetches it from the link for you.</p>
 <div class="paste"><textarea id="pasteTx" aria-label="Transcript" placeholder="0:00&#10;hi everyone today we're going to…&#10;0:06&#10;…"></textarea>
@@ -190,17 +191,50 @@ function status(msg,p,err){const s=$('status');s.style.display=msg?'block':'none
 const busyOn=b=>{busy=b;for(const id of ['takeBtn','usePaste','sampleBtn','vRead','vAI','lang','pdfBtn'])$(id).disabled=b};
 
 // ---------------------------------------------------------------- AI
-async function ai(prompt){
-  if(mode==='server'){
-    const r=await fetch('api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,max_tokens:32000})});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
-    return j.text;
-  }
+// The same three jobs run on the YText server (which holds its own copy of these instructions,
+// so a public server can't be used as a general chatbot) or, in the online preview, through Claude in the page.
+const PROMPTS={
+readable:({title,part,parts,text})=>`You turn raw YouTube transcripts into clean, readable study text.
+Video title: ${title}
+This is part ${part} of ${parts} of the raw transcript. Captions may lack punctuation and contain recognition mistakes.
+
+<transcript>
+${text}
+</transcript>
+
+Rewrite it as clean, readable text:
+- Keep everything that is said, with its meaning, in the same order. Do not summarise, shorten, or add facts.
+- Fix punctuation, capital letters and obvious recognition mistakes. Remove filler words (um, uh, like, you know), false starts and repeated words.
+- No timestamps, no speaker names or labels: write it as flowing text.
+- Use paragraphs of 3 to 6 sentences, separated by a blank line.
+- Put a short heading line starting with "## " wherever a new topic begins${part===1?', including one at the very start':''}.
+- Write in the same language as the transcript.
+Reply with only the rewritten text.`,
+translate_text:({to,text})=>`Translate this study text into ${to}.
+- Keep every line starting with "## " as a heading line (translate the heading words) and keep the blank lines between paragraphs.
+- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
+- Translate everything; do not summarise. Use natural, simple ${to}.
+Reply with only the translation.
+
+${text}`,
+translate_lines:({to,text})=>`Translate each transcript line into ${to}. Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.
+
+${text}`};
+async function api(path,body){
+  const h={'Content-Type':'application/json'};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
+  const r=await fetch(path,{method:'POST',headers:h,body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
+  if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
+  return j;
+}
+async function ai(task,params){
+  if(mode==='server')return (await api('api/task',{task,...params})).text;
   if(!sample)throw new Error('AI is not available in this view.');
-  try{return (await sample(prompt,{modelTier:'default'})).text}
+  try{return (await sample(PROMPTS[task](params),{modelTier:'default'})).text}
   catch(e){throw new Error(e.code==='rate_limited'?'Too many AI requests right now. Wait a minute and try again.':(e.message||e.code||'AI request failed'))}
 }
+function askCode(wrong){$('codeBox').hidden=false;$('code').value='';$('codeMsg').textContent=wrong?'That code didn\'t work. Try again.':'Enter the access code you were given.';showStart();$('code').focus()}
 async function pool(items,fn,n,onDone){const out=new Array(items.length);let i=0,done=0;
   await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k);done++;onDone&&onDone(done,items.length,out)}}));return out}
 async function retry(fn){try{return await fn()}catch(e){await new Promise(r=>setTimeout(r,1500));return fn()}}
@@ -231,23 +265,7 @@ function merge(runs){const o=[];for(const r of runs){const p=o[o.length-1];if(p&
 async function makeAI(){
   const parts=chunkText(doc.lines.map(l=>l.text),9000);
   status(`AI mode: writing readable text… (0 of ${parts.length})`,.02);
-  const res=await pool(parts,(txt,i)=>retry(()=>ai(
-`You turn raw YouTube transcripts into clean, readable study text.
-Video title: ${doc.title}
-This is part ${i+1} of ${parts.length} of the raw transcript. Captions may lack punctuation and contain recognition mistakes.
-
-<transcript>
-${txt}
-</transcript>
-
-Rewrite it as clean, readable text:
-- Keep everything that is said, with its meaning, in the same order. Do not summarise, shorten, or add facts.
-- Fix punctuation, capital letters and obvious recognition mistakes. Remove filler words (um, uh, like, you know), false starts and repeated words.
-- No timestamps, no speaker names or labels: write it as flowing text.
-- Use paragraphs of 3 to 6 sentences, separated by a blank line.
-- Put a short heading line starting with "## " wherever a new topic begins${i===0?', including one at the very start':''}.
-- Write in the same language as the transcript.
-Reply with only the rewritten text.`)).catch(e=>'## (Not converted)\n\n'+txt),3,(d,n)=>status(`AI mode: writing readable text… (${d} of ${n})`,.05+.95*d/n));
+  const res=await pool(parts,(txt,i)=>retry(()=>ai('readable',{title:doc.title,part:i+1,parts:parts.length,text:txt})).catch(e=>'## (Not converted)\n\n'+txt),3,(d,n)=>status(`AI mode: writing readable text… (${d} of ${n})`,.05+.95*d/n));
   return parseArticle(res.join('\n\n'));
 }
 
@@ -256,14 +274,7 @@ const toMarked=secs=>secs.map(s=>(s.h?'## '+s.h+'\n\n':'')+s.ps.map(p=>p.map(r=>
 async function translateArticle(secs,to){
   const groups=[];let cur=[],n=0;for(const s of secs){const len=toMarked([s]).length;if(cur.length&&n+len>8000){groups.push(cur);cur=[];n=0}cur.push(s);n+=len}if(cur.length)groups.push(cur);
   status(`Translating to ${to}… (0 of ${groups.length})`,.02);
-  const res=await pool(groups,g=>retry(()=>ai(
-`Translate this study text into ${to}.
-- Keep every line starting with "## " as a heading line (translate the heading words) and keep the blank lines between paragraphs.
-- The text contains highlight markers like ⟦3⟧ and ⟦/3⟧. Keep each pair, with the same number, around the translated words that match the marked words.
-- Translate everything; do not summarise. Use natural, simple ${to}.
-Reply with only the translation.
-
-${toMarked(g)}`)),3,(d,n)=>status(`Translating to ${to}… (${d} of ${n})`,d/n));
+  const res=await pool(groups,g=>retry(()=>ai('translate_text',{to,text:toMarked(g)})),3,(d,n)=>status(`Translating to ${to}… (${d} of ${n})`,d/n));
   return parseArticle(res.join('\n\n'));
 }
 async function translateLines(lines,to){
@@ -271,7 +282,7 @@ async function translateLines(lines,to){
   status(`Translating transcript to ${to}… (0 of ${batches.length})`,.02);
   const out=lines.map(l=>({...l}));
   await pool(batches,async b=>{
-    const txt=await retry(()=>ai(`Translate each transcript line into ${to}. Keep the number and the "|" at the start of every line, one output line per input line, in the same order. Reply with only the lines.\n\n`+b.map(x=>x.i+'|'+x.t).join('\n')));
+    const txt=await retry(()=>ai('translate_lines',{to,text:b.map(x=>x.i+'|'+x.t).join('\n')}));
     for(const ln of txt.split('\n')){const m=ln.match(/^\s*(\d+)\s*\|\s*(.*)$/);if(m&&out[+m[1]]&&m[2].trim())out[+m[1]].text=m[2].trim()}
   },3,(d,n)=>status(`Translating transcript to ${to}… (${d} of ${n})`,d/n));
   return out;
@@ -301,9 +312,7 @@ async function take(){
   if(!videoId(url)){status('That doesn\'t look like a YouTube link.',null,true);return}
   busyOn(true);status('Taking transcript…',.3);
   try{
-    const r=await fetch('api/transcript',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(j.detail||('Server error '+r.status));
+    const j=await api('api/transcript',{url});
     openDoc(newDoc({id:j.video_id,url:j.url,title:j.title,language:j.language_name||j.language||'',auto:j.auto_generated,lines:j.lines}));
     status('');
   }catch(e){status(e.message,null,true)}
@@ -482,6 +491,7 @@ async function pdf(){
 }
 
 // ---------------------------------------------------------------- wiring
+$('codeBox').onsubmit=e=>{e.preventDefault();const v=$('code').value.trim();if(!v)return;store.set('ytext:code',v);$('codeBox').hidden=true;status('Code saved.',null)};
 $('takeForm').onsubmit=e=>{e.preventDefault();take()};
 $('usePaste').onclick=()=>fromPaste($('pasteTx').value);
 $('sampleBtn').onclick=()=>fromPaste(SAMPLE,'Sample lecture: How photosynthesis works');
@@ -489,7 +499,7 @@ $('home').onclick=showStart;$('libBtn').onclick=()=>{showStart();document.queryS
 $('vRead').onclick=()=>{if(busy)return;if($('article').contentEditable==='true')$('editBtn').click();view='read';render()};
 $('vAI').onclick=()=>{if(busy)return;view='ai';render()};
 $('lang').onchange=()=>{const v=$('lang').value;if(v==='__other'){$('other').hidden=false;$('other').focus();return}$('other').hidden=true;if($('article').contentEditable==='true')$('editBtn').click();lang=v;render()};
-$('other').onkeydown=e=>{if(e.key!=='Enter')return;const v=$('other').value.trim();if(!v)return;const v2=v[0].toUpperCase()+v.slice(1);lang=v2;fillLang();$('lang').value=v2;render()};
+$('other').onkeydown=e=>{if(e.key!=='Enter')return;const v=$('other').value.trim().replace(/\s+/g,' ');if(!v)return;if(v.length>40||!/^[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+){0,3}(?: \([\p{L}\p{M}]+\))?$/u.test(v)){status('Type just the name of a language, like Swahili or Brazilian Portuguese.',null,true);return}const v2=v[0].toUpperCase()+v.slice(1);lang=v2;fillLang();$('lang').value=v2;render()};
 const setFs=v=>{v=Math.max(15,Math.min(26,v));document.documentElement.style.setProperty('--fs',v+'px');store.set('ytext:fs',v)};
 setFs(store.get('ytext:fs')||19);
 $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>setFs((store.get('ytext:fs')||19)+1);
@@ -498,7 +508,7 @@ renderLib();
 
 // which version is this? the full app has a server; the online preview uses Claude in the page
 (async()=>{
-  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';return}}catch(e){}
+  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
   mode='preview';$('previewBox').hidden=false;$('takeBtn').hidden=true;$('link').placeholder='YouTube link (optional, for timestamp links)';
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);
   use('sample').then(s=>{sample=s});use('downloads').then(d=>{downloads=d});

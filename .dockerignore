@@ -1,0 +1,10 @@
+.git
+.venv
+venv
+work
+output
+tests
+web
+__pycache__
+*.pyc
+.streamlit

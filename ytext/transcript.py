@@ -63,11 +63,35 @@ def video_title(vid: str) -> str:
         return "YouTube video"
 
 
+# ------------------------------------------------------------------ proxies
+# YouTube often blocks requests from hosting companies' servers. A proxy fixes that:
+#   YTEXT_PROXY_URL=http://user:pass@host:port          any HTTP proxy
+#   WEBSHARE_PROXY_USERNAME / WEBSHARE_PROXY_PASSWORD     Webshare "residential" proxies
+def _proxy_config():
+    import os
+
+    from youtube_transcript_api.proxies import GenericProxyConfig, WebshareProxyConfig
+
+    if os.environ.get("WEBSHARE_PROXY_USERNAME"):
+        return WebshareProxyConfig(os.environ["WEBSHARE_PROXY_USERNAME"], os.environ.get("WEBSHARE_PROXY_PASSWORD", ""))
+    url = os.environ.get("YTEXT_PROXY_URL")
+    return GenericProxyConfig(http_url=url, https_url=url) if url else None
+
+
+def _proxy_url():
+    import os
+
+    if os.environ.get("WEBSHARE_PROXY_USERNAME"):
+        return (f"http://{os.environ['WEBSHARE_PROXY_USERNAME']}-rotate:{os.environ.get('WEBSHARE_PROXY_PASSWORD', '')}"
+                "@p.webshare.io:80")
+    return os.environ.get("YTEXT_PROXY_URL")
+
+
 # ------------------------------------------------------------------ 1. youtube-transcript-api
 def _via_api(vid: str, lang: Optional[str]) -> dict:
     from youtube_transcript_api import YouTubeTranscriptApi
 
-    api = YouTubeTranscriptApi()
+    api = YouTubeTranscriptApi(proxy_config=_proxy_config())
     tl = api.list(vid)
     items = list(tl)
     if not items:
@@ -124,6 +148,8 @@ def _via_ytdlp(vid: str, lang: Optional[str], cookies: Optional[str] = None) -> 
     opts = {"quiet": True, "no_warnings": True, "skip_download": True}
     if cookies:
         opts["cookiefile"] = cookies
+    if _proxy_url():
+        opts["proxy"] = _proxy_url()
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
     for kind, auto in (("subtitles", False), ("automatic_captions", True)):
@@ -134,7 +160,10 @@ def _via_ytdlp(vid: str, lang: Optional[str], cookies: Optional[str] = None) -> 
         fmt = next((f for f in tracks[code] if f.get("ext") == "json3"), None)
         if not fmt:
             continue
-        with urllib.request.urlopen(fmt["url"], timeout=30) as r:
+        px = _proxy_url()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": px, "https": px})) if px \
+            else urllib.request.build_opener()
+        with opener.open(fmt["url"], timeout=30) as r:
             lines = parse_json3(json.load(r))
         if lines:
             return {"language": code, "language_name": code, "auto_generated": auto, "lines": lines,
@@ -144,6 +173,10 @@ def _via_ytdlp(vid: str, lang: Optional[str], cookies: Optional[str] = None) -> 
 
 # ------------------------------------------------------------------ 3. speech-to-text
 def _via_whisper(vid: str, cookies: Optional[str], workdir: str) -> dict:
+    import os
+
+    if os.environ.get("YTEXT_NO_SPEECH_TO_TEXT"):
+        raise TranscriptError("This video has no captions, so YText can't read it. Try another video.")
     try:
         import faster_whisper  # noqa: F401
     except ImportError:
