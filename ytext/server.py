@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .quota import LimitReached, Quota, Store, day_info
 from .transcript import TranscriptError, get_transcript, video_id
 
 STATIC = Path(__file__).parent / "static"
@@ -35,7 +36,8 @@ IP_HEADER = os.environ.get("YTEXT_IP_HEADER", "true-client-ip").lower()
 app = FastAPI(title="YText")
 # The Android app's pages come from https://localhost inside the app; let them call this server.
 app.add_middleware(CORSMiddleware, allow_origins=["https://localhost", "http://localhost", "capacitor://localhost"],
-                   allow_methods=["POST", "GET"], allow_headers=["Content-Type", "X-YText-Code"])
+                   allow_methods=["POST", "GET", "DELETE"],
+                   allow_headers=["Content-Type", "X-YText-Code", "X-YText-User", "X-YText-Admin"])
 
 
 class TranscriptReq(BaseModel):
@@ -144,6 +146,41 @@ def guard(request: Request) -> None:
 
 
 _cache: OrderedDict = OrderedDict()
+
+# ------------------------------------------------------------------ personal codes and fair-use batches (quota.py)
+ADMIN_KEY = os.environ.get("YTEXT_ADMIN_KEY", "")
+_quota: Optional[Quota] = None
+
+
+def quota() -> Quota:
+    global _quota
+    if _quota is None:
+        _quota = Quota(Store())
+    return _quota
+
+
+def user_of(request: Request) -> Optional[str]:
+    """With personal codes switched on (any active user exists), every AI request needs a valid code."""
+    q = quota()
+    if not q.enabled():
+        return None
+    code = (request.headers.get("x-ytext-user") or "").strip()
+    u = q.store.user(code) if code.isdigit() and len(code) == 6 else None
+    if not u or not u["active"]:
+        raise HTTPException(401, "user_code")
+    return code
+
+
+def admin(request: Request) -> None:
+    if not ADMIN_KEY:
+        raise HTTPException(503, "Set YTEXT_ADMIN_KEY on the server to use the owner page.")
+    if not hmac.compare_digest(request.headers.get("x-ytext-admin", ""), ADMIN_KEY):
+        raise HTTPException(401, "admin_key")
+
+
+def limit_detail(a: dict) -> dict:
+    return {"code": "batch_limit", "next_batch_at": a["next_batch_at"], "batch": a["batch"],
+            "message": "You've used your AI allowance for this batch. It refills when the next batch starts."}
 
 
 _client = None
@@ -344,10 +381,19 @@ def ask_gemini(prompt: str, max_tokens: int = 32000) -> str:
                 "generationConfig": {"maxOutputTokens": max_tokens},
             })
             usage.ok(model, data.get("usageMetadata") or {})
+            try:
+                quota().store.model_ok(day_info()["day"], model)
+            except Exception:
+                pass
             break
         except GeminiQuota as q:
             _cooldown[model] = next_reset(now) if q.daily else now + 60
             usage.limited(model, q.daily)
+            if q.daily:
+                try:
+                    quota().store.model_limited(day_info()["day"], model)  # remember Google's real daily limit
+                except Exception:
+                    pass
             daily_only = daily_only and q.daily
         except LookupError:
             _cooldown[model] = now + 24 * 3600
@@ -402,7 +448,74 @@ def usage_report(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE), "ai": ai_provider()}
+    try:
+        codes = quota().enabled()
+    except Exception:
+        codes = False
+    return {"ok": True, "app": "ytext", "access_code": bool(ACCESS_CODE), "ai": ai_provider(), "user_codes": codes}
+
+
+@app.get("/api/me")
+def me(request: Request):
+    """The user's name and AI allowance in the current batch."""
+    guard(request)
+    q = quota()
+    code = user_of(request)
+    if code is None:
+        return {"user_codes": False}
+    return {"user_codes": True, "code": code, "name": q.store.user(code)["name"], **q.allowance(code)}
+
+
+# ------------------------------------------------------------------ owner page (/admin.html)
+class NewUsers(BaseModel):
+    names: list[str] = Field(..., min_length=1, max_length=200)
+
+
+class EditUser(BaseModel):
+    active: Optional[bool] = None
+    name: Optional[str] = Field(None, max_length=60)
+
+
+@app.get("/api/admin/state")
+def admin_state(request: Request):
+    admin(request)
+    q = quota()
+    p = q.plan()
+    users = []
+    for u in q.store.users():
+        row = {**u, "used": p["per_user"].get(u["code"], [0] * 4)}
+        if u["active"]:
+            row["now"] = q.allowance(u["code"], plan=p)
+        users.append(row)
+    return {"plan": {k: v for k, v in p.items() if k != "per_user"}, "users": users,
+            "storage": "online database" if q.store.pg else ("local file" if q.store.persistent else
+                       "temporary (add DATABASE_URL so codes and counts survive restarts)"),
+            "learned": q.store.learned_limits()}
+
+
+@app.post("/api/admin/users")
+def admin_add(body: NewUsers, request: Request):
+    admin(request)
+    names = [n.strip()[:60] for n in body.names if n.strip()]
+    if not names:
+        raise HTTPException(400, "Give at least one name.")
+    return {"created": [quota().store.add_user(n) for n in names]}
+
+
+@app.post("/api/admin/users/{code}")
+def admin_edit(code: str, body: EditUser, request: Request):
+    admin(request)
+    if not quota().store.user(code):
+        raise HTTPException(404, "No such code.")
+    quota().store.set_user(code, body.active, (body.name or "").strip() or None)
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{code}")
+def admin_delete(code: str, request: Request):
+    admin(request)
+    quota().store.delete_user(code)
+    return {"ok": True}
 
 
 @app.post("/api/transcript")
@@ -432,10 +545,22 @@ def transcript(req: TranscriptReq, request: Request):
 @app.post("/api/task")
 def task(req: TaskReq, request: Request):
     guard(request)
+    code = user_of(request)
     prompt = build_prompt(req)
-    limiter.check("ai", visitor(request), AI_PER_HOUR)
-    limiter.check_day(AI_PER_DAY)
-    return {"text": ask_ai(prompt)}
+    if code is None:  # no personal codes: the simple per-visitor limits apply
+        limiter.check("ai", visitor(request), AI_PER_HOUR)
+        limiter.check_day(AI_PER_DAY)
+        return {"text": ask_ai(prompt)}
+    q = quota()
+    try:
+        slot = q.reserve(code)
+    except LimitReached as e:
+        raise HTTPException(429, limit_detail(e.info))
+    try:
+        return {"text": ask_ai(prompt)}
+    except BaseException:
+        q.refund(code, slot)  # the AI didn't answer: the request isn't counted
+        raise
 
 
 @app.get("/")

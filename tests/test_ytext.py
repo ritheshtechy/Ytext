@@ -9,7 +9,7 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-from ytext import server, transcript as T
+from ytext import quota as Q, server, transcript as T
 
 
 @pytest.mark.parametrize("url", [
@@ -74,7 +74,8 @@ def fake_claude(monkeypatch):
 
 def test_api_endpoints(monkeypatch, fake_claude):
     c = TestClient(server.app)
-    assert c.get("/api/health").json() == {"ok": True, "app": "ytext", "access_code": False, "ai": server.ai_provider()}
+    assert c.get("/api/health").json() == {"ok": True, "app": "ytext", "access_code": False, "ai": server.ai_provider(),
+                                          "user_codes": False}
     assert "YText" in c.get("/").text
     assert c.post("/api/transcript", json={"url": "https://vimeo.com/1"}).status_code == 400
     calls = []

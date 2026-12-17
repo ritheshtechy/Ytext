@@ -46,6 +46,13 @@ input[type=text],input[type=url],select,textarea{min-height:48px;border:1px soli
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:28px 0;border-bottom:1px solid var(--rule)}
 .steps div{border-top:3px solid var(--teal);padding-top:10px}.steps b{display:block;font-size:17px}.steps span{color:var(--mut);font-size:15px}
 @media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr)}}
+#gate{position:fixed;inset:0;z-index:100;background:#0b5d63;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px}
+.gbox{max-width:420px;width:100%}.glogo{font:700 30px "Libre Caslon Text",serif;margin-bottom:28px}.glogo b{background:#fff;color:#0b5d63;border-radius:6px;padding:0 7px;margin-right:2px}
+#gate h1{font-size:34px;margin-bottom:10px}#gate p{opacity:.92;margin:0 0 18px}
+#gateForm{display:flex;gap:10px;flex-wrap:wrap}#ucode{flex:1 1 200px;border:0;background:#fff;color:#14161a;font:600 28px/1 Inter,sans-serif;letter-spacing:10px;text-align:center;min-height:60px}
+#gateForm button{min-height:60px;background:#fff;color:#0b5d63;border:0;padding:0 22px}
+.gmsg{min-height:1.5em;font-weight:600;color:#ffd7d2}#gate .hint{color:#ffffffbb}
+.meb{font-size:26px;font-family:"Libre Caslon Text",serif;color:var(--ink);display:block;margin:4px 0}
 .use{border-top:1px solid var(--rule);margin-top:18px;padding-top:14px}.use h3{font-size:21px;margin-bottom:6px}
 .um{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--rule)}.um b{font-size:15px}.um small{grid-column:1/-1;color:var(--mut);font-size:14px}
 .pill{font:600 13px Inter,sans-serif;border-radius:99px;padding:3px 10px;white-space:nowrap;align-self:start}.pill.ok{background:light-dark(#d9f4e1,#163d26);color:light-dark(#145c2e,#9fe3b5)}.pill.busy{background:light-dark(#fff1c7,#4a3a0c);color:light-dark(#6b4e00,#f5d77a)}.pill.used_up{background:light-dark(#fde2e0,#4a1714);color:light-dark(#8c1d16,#f5a8a2)}
@@ -116,6 +123,16 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <button class="hb" id="setBtn" hidden>Settings</button>
 <button class="hb" id="libBtn">Library</button>
 </div></header>
+<section id="gate" hidden>
+<div class="gbox">
+<div class="glogo"><b>Y</b>Text</div>
+<h1>Welcome to YText</h1>
+<p>Enter your personal 6-digit code. You only need to do this once.</p>
+<form id="gateForm"><input id="ucode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" aria-label="Your 6-digit code"><button class="p" id="gateGo">Continue</button></form>
+<p class="gmsg" id="gateMsg"></p>
+<p class="hint">Don't have a code? Ask the person who gave you YText.</p>
+</div>
+</section>
 <div id="status" role="status"><div class="w"><span id="smsg"></span><span id="sAct"></span><div class="bar"><i id="sbar"></i></div></div></div>
 
 <section id="start">
@@ -142,6 +159,11 @@ mark.has::after{content:"";display:inline-block;width:7px;height:7px;border-radi
 <label for="acode">Access code (if your server has one)</label>
 <input id="acode" type="text" autocomplete="off">
 <div class="row"><button class="p" id="setSave">Save</button><button id="setClose">Close</button><span class="hint" id="setMsg"></span></div>
+<div class="use" id="acct" hidden>
+<h3>Your AI allowance</h3>
+<div id="me" class="hint">Loading…</div>
+<div class="row"><button id="chgCode">Change code</button></div>
+</div>
 <div class="use">
 <h3>AI usage today</h3>
 <div id="useTop" class="hint">Loading…</div>
@@ -248,12 +270,14 @@ translate_lines:({to,text})=>`Translate each transcript line into ${to}. Keep th
 
 ${text}`};
 async function api(path,body){
-  const h={'Content-Type':'application/json'};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;
+  const h={'Content-Type':'application/json'};const code=store.get('ytext:code');if(code)h['X-YText-Code']=code;const uc=store.get('ytext:user');if(uc)h['X-YText-User']=uc;
   let url=path;
   if(mode==='app'){const srv=(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,'');if(!srv){openSettings('Add your YText server address to use AI mode and translation.');throw new Error('AI mode needs your YText server address (Settings).')}url=srv+'/'+path}
   let r;try{r=await (mode==='app'?YT.net:fetch)(url,{method:'POST',headers:h,body:JSON.stringify(body)})}catch(e){throw new Error(mode==='app'?`Couldn't reach your YText server. Check the address in Settings and your internet connection. (${e.message||e})`:'Couldn\'t reach the YText server.')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
+  if(r.status===401&&j.detail==='user_code'){store.del('ytext:user');showGate(uc?'Your code is no longer active. Enter a new one.':'');const err=new Error('Enter your 6-digit YText code to use AI mode.');err.status=401;throw err}
+  if(r.status===429&&j.detail&&j.detail.code==='batch_limit'){const err=new Error(`You've used your AI allowance for this batch. It refills at ${new Date(j.detail.next_batch_at*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} (in ${ago(j.detail.next_batch_at-Date.now()/1000)}).`);err.status=429;throw err}
   if(!r.ok){const err=new Error(r.status===503&&j.detail==='busy'?'The AI is very busy right now. Your progress is saved: tap again in a few minutes.':(j.detail||('Server error '+r.status)));err.status=r.status;throw err}
   return j;
 }
@@ -650,6 +674,40 @@ $('fsm').onclick=()=>setFs((store.get('ytext:fs')||19)-1);$('fsp').onclick=()=>s
 $('pdfBtn').onclick=pdf;
 renderLib();
 
+// ---------------------------------------------------------------- personal code (asked once, on first open)
+function serverBase(){return mode==='app'?(store.get('ytext:server')||window.YTEXT_SERVER||'').replace(/\/+$/,''):'.'}
+async function getJSON(path,headers){const r=await (mode==='app'?YT.net:fetch)(serverBase()+'/'+path,{headers:headers||{}});return {r,j:await r.json().catch(()=>({}))}}
+function showGate(msg){$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('ucode').value='';setTimeout(()=>$('ucode').focus(),50)}
+async function checkGate(health){  // health: the server's /api/health answer
+  if(health&&health.user_codes&&!store.get('ytext:user'))showGate('');
+}
+$('ucode').oninput=()=>{$('ucode').value=$('ucode').value.replace(/\D/g,'').slice(0,6)};
+$('gateForm').onsubmit=async e=>{e.preventDefault();const v=$('ucode').value;
+  if(!/^\d{6}$/.test(v)){$('gateMsg').textContent='The code has 6 digits.';return}
+  $('gateGo').disabled=true;$('gateMsg').textContent='Checking…';
+  try{const h={'X-YText-User':v};const c=store.get('ytext:code');if(c)h['X-YText-Code']=c;
+    const {r,j}=await getJSON('api/me',h);
+    if(r.status===401&&j.detail==='user_code'){$('gateMsg').textContent='That code isn\'t valid. Check it and try again.';return}
+    if(!r.ok)throw new Error(j.detail||('Error '+r.status));
+    store.set('ytext:user',v);$('gate').hidden=true;status(j.name?`Welcome, ${j.name}!`:'Welcome!',null);
+  }catch(err){$('gateMsg').textContent=/fetch|Network/i.test(err.message)?'Couldn\'t reach YText. Check your internet and try again (the server may take a minute to wake up).':err.message}
+  finally{$('gateGo').disabled=false}};
+$('chgCode').onclick=()=>{store.del('ytext:user');showGate('')};
+async function loadMe(){
+  const uc=store.get('ytext:user');const box=$('me');
+  try{const h={};if(uc)h['X-YText-User']=uc;const c=store.get('ytext:code');if(c)h['X-YText-Code']=c;
+    const {r,j}=await getJSON('api/me',h);
+    if(!r.ok||!j.user_codes){$('acct').hidden=true;return}
+    $('acct').hidden=false;box.textContent='';
+    const t=x=>new Date(x*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    box.append(`${j.name} · code ${j.code}`);
+    const big=el('span','meb',`${j.left} request${j.left===1?'':'s'} left ≈ ${j.lecture_hours_left} hour${j.lecture_hours_left===1?'':'s'} of lecture`);box.append(big);
+    box.append(`Batch ${j.batch} of ${j.batches} (${t(j.batch_start)} – ${t(j.batch_end)}). You've used ${j.used}. `+
+      (j.first_come?`Last batch of the day: unused allowance is open to everyone, up to ${j.cap} per person. `:`Your share this batch: ${j.share}`+(j.carry_in?` (includes ${Math.floor(j.carry_in/j.users)} carried over from the last batch)`:'')+'. ')+
+      `Next batch: ${t(j.next_batch_at)} (in ${ago(j.next_batch_at-Date.now()/1000)}). About ${j.requests_per_lecture_hour} requests make one hour of lecture; reading, YouTube translation, notes and PDFs use none.`);
+  }catch(e){box.textContent='Couldn\'t load your allowance right now.'}
+}
+
 // ---------------------------------------------------------------- AI usage (live, in Settings)
 let useTimer=null,useTick=null,useData=null;
 const ago=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m`:`${s}s`};
@@ -687,7 +745,7 @@ function stopUsage(){clearInterval(useTimer);clearInterval(useTick);useTimer=use
 
 // ---------------------------------------------------------------- Android app
 const P=()=>window.Capacitor&&Capacitor.Plugins||{};
-function openSettings(msg){showStart();$('settings').hidden=false;$('srvBox').hidden=mode!=='app';startUsage();$('srv').value=store.get('ytext:server')||window.YTEXT_SERVER||'';$('acode').value=store.get('ytext:code')||'';$('setMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'});if(msg)$('srv').focus()}
+function openSettings(msg){showStart();$('settings').hidden=false;$('srvBox').hidden=mode!=='app';startUsage();loadMe();$('srv').value=store.get('ytext:server')||window.YTEXT_SERVER||'';$('acode').value=store.get('ytext:code')||'';$('setMsg').textContent=msg||'';$('settings').scrollIntoView({block:'start'});if(msg)$('srv').focus()}
 $('setBtn').onclick=()=>openSettings('');
 $('setClose').onclick=()=>{$('settings').hidden=true;stopUsage()};
 $('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!/^https?:\/\//.test(v))v='https://'+v;
@@ -712,14 +770,15 @@ function setupApp(){
   $('setBtn').hidden=false;$('previewBox').hidden=true;$('appNote').hidden=false;
   const {SharedText,App,StatusBar}=P();
   if(SharedText){SharedText.get().then(r=>sharedLink(r&&r.text)).catch(()=>{});SharedText.addListener('shared',r=>sharedLink(r&&r.text))}
-  if(App)App.addListener('backButton',()=>{if(popId!=null){closePop(true);return}if(!$('settings').hidden){$('settings').hidden=true;return}if(!$('reader').hidden){if($('article').contentEditable==='true')$('editBtn').click();showStart();return}App.exitApp()});
+  getJSON('api/health').then(({j})=>checkGate(j)).catch(()=>{});  // offline: reading the library still works
+  if(App)App.addListener('backButton',()=>{if(!$('gate').hidden){App.exitApp();return}if(popId!=null){closePop(true);return}if(!$('settings').hidden){$('settings').hidden=true;return}if(!$('reader').hidden){if($('article').contentEditable==='true')$('editBtn').click();showStart();return}App.exitApp()});
   if(StatusBar)StatusBar.setBackgroundColor({color:'#0b5d63'}).catch(()=>{});
 }
 
 // which version is this? the Android app fetches on the phone; the full app has a server; the online preview uses Claude in the page
 (async()=>{
   if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()){mode='app';setupApp();return}
-  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';$('setBtn').hidden=false;if(j.access_code&&!store.get('ytext:code'))askCode(false);return}}catch(e){}
+  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';$('setBtn').hidden=false;if(j.access_code&&!store.get('ytext:code'))askCode(false);checkGate(j);return}}catch(e){}
   mode='preview';$('previewBox').hidden=false;
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);
   use('sample').then(s=>{sample=s});use('downloads').then(d=>{downloads=d});

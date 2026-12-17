@@ -9,3 +9,4 @@ cookies.txt
 .env
 .pytest_cache/
 .ytext-key
+ytext-data.db*

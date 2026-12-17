@@ -12,6 +12,12 @@ services:
         sync: false        # free key from https://aistudio.google.com/apikey (Render asks you for it)
       - key: ANTHROPIC_API_KEY
         sync: false        # optional, paid: leave empty to use free Gemini
+      - key: YTEXT_DAILY_REQUESTS
+        value: "1000"      # Google's free requests per day for the Flash-Lite models (AI Studio: 500 + 500)
+      - key: YTEXT_ADMIN_KEY
+        sync: false        # your owner password for /admin.html, where you create the users' 6-digit codes
+      - key: DATABASE_URL
+        sync: false        # free Postgres (e.g. Neon): keeps codes and batch counts when the free server sleeps
       - key: YTEXT_ACCESS_CODE
         sync: false        # optional: leave empty for a fully public site
       - key: YTEXT_AI_PER_DAY

@@ -88,6 +88,31 @@ servers. This doesn't affect the Android app, which takes transcripts on the pho
 **Videos without captions** can't be read by the online version; visitors see a clear message. The version on
 your own computer can do it with `faster-whisper` installed.
 
+## Personal codes and fair-use batches
+For a fixed group (for example 20 people), each person gets a **personal 6-digit code**, typed once when they
+first open YText, and the day's free AI allowance is shared fairly:
+
+- The day starts at Google's reset (midnight US Pacific: 1:30 PM India time in winter, 12:30 PM in summer) and is
+  split into **4 batches of 6 hours**.
+- **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`; your Flash-Lite models: 500 + 500 = 1000,
+  so D = 900). If it isn't set, YText learns it when a model reaches its limit.
+- Each user's **share per batch** = D ÷ 4 ÷ users. What the group leaves unused **carries over** to the next batch,
+  shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
+  first-come (within that cap), since Google resets afterwards. The day never goes above D.
+- About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
+- Example, 20 users and D = 900: 11 requests (≈ 1.6 hours of lecture) per person per batch, ≈ 6.4 hours a day, more
+  with carry-over.
+
+**Set up (once):**
+1. **Free database** so codes and counts survive the free server's sleep: create a free Postgres database (for
+   example at https://neon.tech), copy its connection string (`postgresql://…`), and add it on Render as
+   `DATABASE_URL`.
+2. On Render add `YTEXT_ADMIN_KEY` (any password you choose) and `YTEXT_DAILY_REQUESTS` = `1000`.
+3. Open `https://<your-server>/admin.html`, enter the owner password, type the 20 names, press **Create codes**,
+   and send each person their code. The page shows each batch, everyone's use, and lets you turn users off.
+
+Until the first user is created, YText works as before with no codes.
+
 ## Android app
 `app/` holds YText as an Android app. It takes transcripts on the phone itself (no YouTube blocking, no proxy),
 adds **Share → YText** from the YouTube app, and saves PDFs through Android's share menu. AI mode and translation
