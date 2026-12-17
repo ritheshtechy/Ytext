@@ -478,6 +478,7 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
                 continue  # empty answer: next model
             if accept is not None and not accept(text):
                 rejected += 1
+                _cooldown[model] = max(_cooldown.get(model, 0), time.time() + 30)  # let another model go first next time
                 if rejected >= 3:
                     break
                 continue
@@ -572,8 +573,7 @@ def run_task(req: "TaskReq", prompt: str) -> dict:
             text = repair_leftovers(req, langcheck.tidy(text), started)
         return {"text": text}
     except WrongAnswer:
-        what = f"a correct {req.to.strip()} translation" if req.task != "readable" else "complete notes in the video's language"
-        raise HTTPException(422, f"The AI couldn't write {what} right now. Please try again in a few minutes.")
+        raise HTTPException(503, "busy")  # the app waits quietly and asks again; other models go first then
 
 
 @app.get("/api/usage")

@@ -45,7 +45,8 @@ def test_server_retries_another_model_when_the_language_is_wrong(fake_gemini):
     replies["gemini-3.0-flash"] = [ok(EN)]
     replies["gemini-3.0-flash-lite"] = [ok(TE)]
     r = c.post("/api/task", json=body)
-    assert r.status_code == 422 and "Tamil" in r.json()["detail"]
+    assert r.status_code == 503 and r.json()["detail"] == "busy"   # never the wrong text; the app asks again quietly
+    server._cooldown.clear()
     # AI-mode notes in English for a Malayalam video are rejected the same way
     replies["gemini-3.0-flash"] = [ok("## Notes\n- " + EN * 3)]
     replies["gemini-3.0-flash-lite"] = [ok("## കുറിപ്പ്\n- " + ML * 3)]
