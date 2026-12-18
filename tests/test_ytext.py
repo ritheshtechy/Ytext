@@ -291,6 +291,9 @@ def test_gemini_switches_model_when_free_allowance_runs_out(fake_gemini):
     assert sent == ["gemini-3.0-flash", "gemini-3.0-flash-lite", "gemini-3.0-flash-lite"]
     r = c.post("/api/task", json=body)  # Lite now busy for a minute, Flash out for the day
     assert r.status_code == 503 and r.json()["detail"] == "busy"
+    # asked again within that minute: Lite is only resting, so the app waits quietly, not "used up for today"
+    r = c.post("/api/task", json=body)
+    assert r.status_code == 503 and r.json()["detail"] == "busy"
     server._cooldown.clear()
     replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=True)]
     replies["gemini-3.0-flash-lite"] = [server.GeminiQuota(daily=True)]

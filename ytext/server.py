@@ -564,6 +564,8 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
     _last_model.name = None
     for model in good_models or models:  # if every model fell below 95%, still answer with the best of them
         if _cooldown.get(model, 0) > now:
+            if _cooldown[model] < next_reset(now) - 60:
+                daily_only = False  # only resting for a minute (busy, per-minute limit): not used up for the day
             continue
         if time.time() > deadline:
             break
