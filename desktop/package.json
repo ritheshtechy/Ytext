@@ -1,0 +1,54 @@
+{
+  "name": "ytext-desktop",
+  "productName": "YText",
+  "version": "1.10.0",
+  "description": "YText for Windows: YouTube transcripts you can read, mark, translate and save as PDF",
+  "main": "main.js",
+  "private": true,
+  "author": "YText",
+  "scripts": {
+    "web": "node scripts/copy-web.mjs",
+    "start": "npm run web && electron .",
+    "win": "npm run web && electron-builder --win nsis portable --x64",
+    "linux": "npm run web && electron-builder --linux dir"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.ytext.desktop",
+    "productName": "YText",
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "artifactName": "YText-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "YText-Portable-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "YText"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": "dir"
+    }
+  },
+  "allowScripts": {
+    "electron@45.5.0": true
+  }
+}

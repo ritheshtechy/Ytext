@@ -838,6 +838,11 @@ $('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!
 async function saveInApp(blob,name){
   const {Filesystem,Share,Downloads}=P();
   const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
+  if(window.ytextDesktop){  // Windows app: straight into Downloads\YText
+    try{const r=await ytextDesktop.saveFile(name,b64);
+      status(`PDF saved in ${r.folder}: ${r.name}`,null,false,[{label:'Open',primary:true,fn:()=>ytextDesktop.openFile(r.path)},{label:'Show in folder',fn:()=>ytextDesktop.showFile(r.path)}])}
+    catch(e){status('Couldn\'t save the PDF: '+(e.message||e),null,true)}
+    return}
   const share=async()=>{  // send it somewhere (WhatsApp, Drive…) through Android's share menu
     try{const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:b64,directory:'CACHE'});await Share.share({title:name,files:[f.uri],dialogTitle:'Send your PDF'})}
     catch(e){if(!/cancel/i.test(e.message||''))status('Couldn\'t open the share menu: '+(e.message||e),null,true)}};
@@ -851,7 +856,7 @@ async function saveInApp(blob,name){
 function sharedLink(text){if(!text)return;const id=YT.videoId(text);if(!id){status('That shared item isn\'t a YouTube video link.',null,true);return}
   $('link').value='https://www.youtube.com/watch?v='+id;showStart();if(!busy)take()}
 function setupApp(){
-  $('setBtn').hidden=false;$('previewBox').hidden=true;$('appNote').hidden=false;
+  $('setBtn').hidden=false;$('previewBox').hidden=true;$('appNote').hidden=!!window.ytextDesktop;  // the YouTube-app tip is for phones
   const {SharedText,App,StatusBar}=P();
   if(SharedText){SharedText.get().then(r=>sharedLink(r&&r.text)).catch(()=>{});SharedText.addListener('shared',r=>sharedLink(r&&r.text))}
   getJSON('api/health').then(({j})=>checkGate(j)).catch(()=>{});  // offline: reading the library still works
@@ -861,7 +866,7 @@ function setupApp(){
 
 // which version is this? the Android app fetches on the phone; the full app has a server; the online preview uses Claude in the page
 (async()=>{
-  if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()){mode='app';setupApp();return}
+  if((window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())||window.ytextDesktop){mode='app';setupApp();return}  // Android or Windows app
   try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch('api/health',{signal:c.signal});const j=await r.json();if(j.app==='ytext'){mode='server';$('setBtn').hidden=false;if(j.access_code&&!store.get('ytext:code'))askCode(false);checkGate(j);return}}catch(e){}
   mode='preview';$('previewBox').hidden=false;
   const use=n=>window.claude?claude.use(n):Promise.resolve(null);

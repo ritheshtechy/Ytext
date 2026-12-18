@@ -197,3 +197,16 @@ The tests run offline (no API keys, no model downloads); they need ffmpeg for th
 - If YouTube says "sign in to confirm you're not a bot", export `cookies.txt` from your browser and pass it
   in the sidebar / `--cookies`.
 - Only process videos you have the right to use.
+
+## Windows app (desktop/)
+
+An Electron wrapper around the same app. It fetches transcripts on the PC (like the phone app) and saves PDFs to Downloads\YText.
+
+```
+cd desktop
+npm install
+YTEXT_SERVER=https://ytext.onrender.com npm run web
+npx electron-builder --win portable zip --x64
+```
+
+The output is in `desktop/dist/`: `YText-Portable-*.exe` (one file, no install) and a zip. The build is not code-signed, so Windows SmartScreen asks "More info → Run anyway" the first time.

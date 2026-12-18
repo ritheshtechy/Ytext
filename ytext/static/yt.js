@@ -12,9 +12,23 @@
   /* In the Android app: send requests through Android's own HTTP stack (Capacitor's CapacitorHttp plugin),
      called directly. It isn't bound by web-page rules, and it avoids the web view's internal proxy route,
      which turns any problem into a bare "network error". Returns a fetch-like response. */
-  const nativeHttp = () => root.Capacitor && root.Capacitor.Plugins && root.Capacitor.Plugins.CapacitorHttp;
+  const capHttp = () => root.Capacitor && root.Capacitor.Plugins && root.Capacitor.Plugins.CapacitorHttp;
+  const desktop = () => root.ytextDesktop && root.ytextDesktop.request;  // the Windows app (desktop/preload.js)
+  const nativeHttp = () => capHttp() || desktop();
   async function nativeFetch(url, opt = {}) {
-    const H = nativeHttp();
+    if (!capHttp() && desktop()) {  // Windows app: the request goes out from the app itself, not the web page
+      let r;
+      try {
+        r = await root.ytextDesktop.request({ url, method: opt.method || "GET", headers: opt.headers || {}, body: opt.body, timeout: 240000 });
+      } catch (e) {
+        const err = new TypeError("Network request failed: " + ((e && e.message) || e));
+        err.native = true;
+        throw err;
+      }
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: r.headers || {},
+        text: async () => r.data, json: async () => JSON.parse(r.data) };
+    }
+    const H = capHttp();
     const headers = { ...(opt.headers || {}) };
     let data;
     if (opt.body != null) {
