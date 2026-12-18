@@ -1,0 +1,30 @@
+# Builds YText for Windows on a real Windows machine.
+# Download: GitHub → Actions → "Windows app" → latest run → Artifacts → YText-Windows.
+name: Windows app
+on:
+  push:
+    paths: ["desktop/**", "ytext/static/**", ".github/workflows/windows-app.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build
+        working-directory: desktop
+        env:
+          YTEXT_SERVER: https://ytext.onrender.com
+        run: |
+          npm ci
+          node scripts/copy-web.mjs
+          npx electron-builder --win nsis portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YText-Windows
+          path: |
+            desktop/dist/YText-Setup-*.exe
+            desktop/dist/YText-Portable-*.exe
+          retention-days: 90
