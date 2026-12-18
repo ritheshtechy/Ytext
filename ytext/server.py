@@ -153,7 +153,7 @@ _cache: OrderedDict = OrderedDict()
 # ------------------------------------------------------------------ personal codes and fair-use batches (quota.py)
 ADMIN_KEY = os.environ.get("YTEXT_ADMIN_KEY", "")
 SIGNUP = os.environ.get("YTEXT_SIGNUP", "on").lower() not in ("off", "0", "no", "false")  # users create codes in the app
-MAX_USERS = int(os.environ.get("YTEXT_MAX_USERS", "20"))
+MAX_USERS = int(os.environ.get("YTEXT_MAX_USERS", "15"))  # 15 x 2 hours of lecture per batch fits the free models
 SIGNUPS_PER_HOUR = int(os.environ.get("YTEXT_SIGNUPS_PER_HOUR", "3"))  # per internet connection
 _quota: Optional[Quota] = None
 

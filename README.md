@@ -89,7 +89,7 @@ servers. This doesn't affect the Android app, which takes transcripts on the pho
 your own computer can do it with `faster-whisper` installed.
 
 ## Personal codes and fair-use batches
-For a group of up to 20 people (`YTEXT_MAX_USERS`), each person has a **personal 6-digit code**. The first time
+For a group of up to 15 people (`YTEXT_MAX_USERS`), each person has a **personal 6-digit code**. The first time
 someone opens YText they tap **Get my code** (YText creates it in the app; a few per internet connection per hour)
 or **I already have a code**. When all seats are taken, new people are told YText is full; the owner frees a seat by
 turning someone off on the owner page. `YTEXT_SIGNUP=off` switches in-app sign-up off (then only the owner makes
@@ -109,8 +109,8 @@ codes). The day's free AI allowance is shared fairly:
   shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
   first-come (within that cap), since Google resets afterwards. The day never goes above D.
 - About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
-- Example, 20 users and `YTEXT_DAILY_REQUESTS` = 1000 (D = 900): 11 requests (≈ 1.6 hours of lecture) per person
-  per batch, ≈ 6.4 hours a day, more with carry-over and when fewer people use YText.
+- With 15 users and `YTEXT_DAILY_REQUESTS` = 1000 (D = 900): 15 requests (≈ 2.1 hours of lecture) per person
+  per batch, ≈ 8.6 hours a day, more with carry-over and when fewer people use YText.
 
 **Set up (once):**
 1. **Free database** so codes and counts survive the free server's sleep: create a free Postgres database (for

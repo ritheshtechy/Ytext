@@ -17,7 +17,7 @@ services:
       - key: YTEXT_ADMIN_KEY
         sync: false        # your owner password for /admin.html, where you create the users' 6-digit codes
       - key: YTEXT_MAX_USERS
-        value: "20"        # seats: people get their 6-digit code in the app until these are taken
+        value: "15"        # seats: 15 users x 2 hours of lecture per batch fits the free quality models
       - key: DATABASE_URL
         sync: false        # free Postgres (e.g. Neon): keeps codes and batch counts when the free server sleeps
       - key: YTEXT_ACCESS_CODE
