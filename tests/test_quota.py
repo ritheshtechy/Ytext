@@ -222,3 +222,10 @@ def test_old_database_without_last_seen(tmp_path):
     assert st.users()[0]["code"] == "123456" and st.users()[0]["last_seen"] is None
     st.touch("123456")
     assert st.recent_users() == 1
+
+
+def test_usage_screen_shows_the_batch_plan_total(monkeypatch):
+    monkeypatch.setattr(server, "SIGNUP", True)
+    monkeypatch.setenv("YTEXT_DAILY_REQUESTS", "1000")
+    u = TestClient(server.app).get("/api/usage").json()
+    assert u["site_cap"] == 900 and u["google_daily"] == 1000 and u["site_today"] == 0

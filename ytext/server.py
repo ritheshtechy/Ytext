@@ -644,6 +644,12 @@ def usage_report(request: Request):
     prov = ai_provider()
     out = {"ai": prov, "site_today": limiter.day[1] if limiter.day[0] == time.strftime("%Y-%m-%d") else 0,
            "site_cap": AI_PER_DAY}
+    try:
+        if codes_required():  # with personal codes the day's total is the batch plan's D (YTEXT_DAILY_REQUESTS x 90%)
+            p = quota().plan()
+            out.update(site_today=p["used_today"], site_cap=p["d"], google_daily=p["google_daily"])
+    except Exception:
+        pass
     if prov == "gemini" and os.environ.get("GEMINI_API_KEY"):
         try:
             names = gemini_models()
