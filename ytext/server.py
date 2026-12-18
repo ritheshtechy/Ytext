@@ -4,6 +4,7 @@ Run:  python -m ytext            (then open http://127.0.0.1:8000)
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 import re
@@ -32,9 +33,32 @@ ACCESS_CODE = os.environ.get("YTEXT_ACCESS_CODE", "")
 AI_PER_HOUR = int(os.environ.get("YTEXT_AI_PER_HOUR", "150"))          # per visitor
 TRANSCRIPTS_PER_HOUR = int(os.environ.get("YTEXT_TRANSCRIPTS_PER_HOUR", "40"))  # per visitor
 AI_PER_DAY = int(os.environ.get("YTEXT_AI_PER_DAY", "3000"))           # whole site: caps your Claude bill
-IP_HEADER = os.environ.get("YTEXT_IP_HEADER", "true-client-ip").lower()
+IP_HEADER = os.environ.get("YTEXT_IP_HEADER", "cf-connecting-ip").lower()  # Render is behind Cloudflare, which sets it
+BAD_CODES_PER_HOUR = int(os.environ.get("YTEXT_BAD_CODES_PER_HOUR", "20"))  # wrong codes per connection: stops guessing
+SIGNUPS_PER_HOUR_ALL = int(os.environ.get("YTEXT_SIGNUPS_PER_HOUR_ALL", "10"))  # new codes per hour, whole site
 
-app = FastAPI(title="YText")
+app = FastAPI(title="YText", docs_url=None, redoc_url=None, openapi_url=None)  # no public API docs
+
+# Browser safety rules for every answer: no framing (clickjacking), no guessing file types, only this site's scripts.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    res = await call_next(request)
+    h = res.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    h.setdefault("Content-Security-Policy", CSP)
+    if request.url.path.startswith("/api/"):
+        h.setdefault("Cache-Control", "no-store")
+    if request.headers.get("x-forwarded-proto", request.url.scheme) == "https":
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return res
 # The Android app's pages come from https://localhost inside the app; let them call this server.
 app.add_middleware(CORSMiddleware, allow_origins=["https://localhost", "http://localhost", "capacitor://localhost"],
                    allow_methods=["POST", "GET", "DELETE"],
@@ -109,6 +133,7 @@ Reply with only the translation.
 class Limiter:
     def __init__(self):
         self.hits: dict[tuple[str, str], deque] = defaultdict(deque)
+        self.fails: dict[tuple[str, str], deque] = defaultdict(deque)  # (time, hash of the wrong code)
         self.day = (time.strftime("%Y-%m-%d"), 0)
         self.lock = threading.Lock()
 
@@ -126,6 +151,24 @@ class Limiter:
                 for k in [k for k, v in self.hits.items() if not v or v[-1] < now - 3600]:
                     del self.hits[k]
 
+    def blocked(self, kind: str, who: str, per_hour: int) -> None:
+        """Refuse while `who` has `per_hour` recorded failures in the last hour (failures are added by fail())."""
+        now = time.time()
+        with self.lock:
+            q = self.fails.get((kind, who))
+            while q and q[0][0] < now - 3600:
+                q.popleft()
+            if q and len({c for _, c in q}) >= per_hour:  # different wrong codes: an old code sent again isn't guessing
+                wait = int(q[0][0] + 3600 - now) // 60 + 1
+                raise HTTPException(429, f"Too many wrong tries. Try again in about {wait} minutes.")
+
+    def fail(self, kind: str, who: str, tried: str = "") -> None:
+        with self.lock:
+            if len(self.fails) > 50_000:  # forget old wrong tries
+                for k in [k for k, v in self.fails.items() if not v or v[-1][0] < time.time() - 3600]:
+                    del self.fails[k]
+            self.fails[(kind, who)].append((time.time(), hashlib.sha256(tried.encode()).hexdigest()[:16]))
+
     def check_day(self, limit: int) -> None:
         with self.lock:
             today = time.strftime("%Y-%m-%d")
@@ -139,13 +182,17 @@ limiter = Limiter()
 
 
 def visitor(request: Request) -> str:
-    ip = request.headers.get(IP_HEADER) or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    ip = request.headers.get(IP_HEADER) or request.headers.get("true-client-ip") \
+        or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     return ip or (request.client.host if request.client else "?")
 
 
 def guard(request: Request) -> None:
-    if ACCESS_CODE and not hmac.compare_digest(request.headers.get("x-ytext-code", ""), ACCESS_CODE):
-        raise HTTPException(401, "access_code")
+    if ACCESS_CODE:
+        limiter.blocked("bad_access", visitor(request), BAD_CODES_PER_HOUR)
+        if not hmac.compare_digest(request.headers.get("x-ytext-code", "").encode(), ACCESS_CODE.encode()):
+            limiter.fail("bad_access", visitor(request), request.headers.get("x-ytext-code", ""))
+            raise HTTPException(401, "access_code")
 
 
 _cache: OrderedDict = OrderedDict()
@@ -176,8 +223,12 @@ def user_of(request: Request) -> Optional[str]:
     if not codes_required():
         return None
     code = (request.headers.get("x-ytext-user") or "").strip()
+    who = visitor(request)
+    limiter.blocked("bad_code", who, BAD_CODES_PER_HOUR)  # 6 digits: stop anyone trying codes one after another
     u = q.store.user(code) if code.isdigit() and len(code) == 6 else None
     if not u or not u["active"]:
+        if code:
+            limiter.fail("bad_code", who, code)
         raise HTTPException(401, "user_code")
     return code
 
@@ -185,7 +236,10 @@ def user_of(request: Request) -> Optional[str]:
 def admin(request: Request) -> None:
     if not ADMIN_KEY:
         raise HTTPException(503, "Set YTEXT_ADMIN_KEY on the server to use the owner page.")
-    if not hmac.compare_digest(request.headers.get("x-ytext-admin", ""), ADMIN_KEY):
+    who = visitor(request)
+    limiter.blocked("bad_admin", who, 10)
+    if not hmac.compare_digest(request.headers.get("x-ytext-admin", "").encode(), ADMIN_KEY.encode()):
+        limiter.fail("bad_admin", who, request.headers.get("x-ytext-admin", ""))
         raise HTTPException(401, "admin_key")
 
 
@@ -684,6 +738,7 @@ def signup(body: SignUp, request: Request):
     if q.store.active_count() >= MAX_USERS:
         raise HTTPException(409, f"YText is full right now ({MAX_USERS} people). Ask the owner, or try again later.")
     limiter.check("signup", visitor(request), SIGNUPS_PER_HOUR)
+    limiter.check("signup", "whole site", SIGNUPS_PER_HOUR_ALL)  # a script can't take every seat at once
     name = " ".join(body.name.split())[:60] or f"User {q.store.active_count() + 1}"
     u = q.store.add_user(name)
     return {"code": u["code"], "name": u["name"]}

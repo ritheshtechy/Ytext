@@ -14,6 +14,7 @@ def fresh_quota(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_quota", Q.Quota(Q.Store(url="", path=str(tmp_path / "q.db"))))
     monkeypatch.setattr(server, "_out_today", {"day": None, "models": set()})
     monkeypatch.setattr(server, "_cooldown", {})
+    monkeypatch.setattr(server, "limiter", server.Limiter())  # wrong-code counts start at zero
     monkeypatch.setattr(server, "SIGNUP", False)  # tests switch in-app sign-up on where they need it
     monkeypatch.delenv("YTEXT_DAILY_REQUESTS", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)

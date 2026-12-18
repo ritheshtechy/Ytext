@@ -8,6 +8,18 @@ const { pathToFileURL } = require("node:url");
 
 const WWW = path.join(__dirname, "www");
 
+// The page may only reach YouTube and the YText AI server it was built with (window.YTEXT_SERVER in www/index.html).
+const builtServer = (() => {
+  try {
+    const m = fs.readFileSync(path.join(WWW, "index.html"), "utf8").match(/window\.YTEXT_SERVER="(https:\/\/[^"]+)"/);
+    return m ? new URL(m[1]).hostname : null;
+  } catch { return null; }
+})();
+function allowedHost(host) {
+  return host === "youtube.com" || host.endsWith(".youtube.com") || host === builtServer || host.endsWith(".onrender.com");
+}
+const saved = new Set(); // only PDFs this app saved can be opened or shown
+
 // The page is served from app://ytext/ so it can load its own files (fonts for the PDF) with fetch().
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -27,15 +39,17 @@ function createWindow() {
   });
   // links (Watch on YouTube, timestamps) open in the user's browser
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
     if (!url.startsWith("app://")) {
       e.preventDefault();
-      if (/^https?:\/\//.test(url)) shell.openExternal(url);
+      if (/^https:\/\//.test(url)) shell.openExternal(url);
     }
   });
+  win.webContents.on("will-attach-webview", (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // no camera, mic, location...
   win.loadURL("app://ytext/index.html");
   return win;
 }
@@ -43,12 +57,14 @@ function createWindow() {
 // Network requests for the page. Only web addresses; the answer comes back as text.
 ipcMain.handle("http", async (_e, o) => {
   const url = String(o && o.url || "");
-  if (!/^https:\/\//.test(url)) throw new Error("Only https addresses are allowed.");
+  let u;
+  try { u = new URL(url); } catch { throw new Error("Not a web address."); }
+  if (u.protocol !== "https:" || !allowedHost(u.hostname)) throw new Error("YText only connects to YouTube and its own server.");
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), Math.min(Number(o.timeout) || 240000, 300000));
   try {
     const r = await net.fetch(url, {
-      method: o.method || "GET",
+      method: o.method === "POST" ? "POST" : "GET",
       headers: o.headers || {},
       body: o.body == null ? undefined : String(o.body),
       signal: ctl.signal,
@@ -66,7 +82,8 @@ ipcMain.handle("http", async (_e, o) => {
 
 // Save a PDF in Downloads\YText (Windows) and say where.
 ipcMain.handle("save-file", async (_e, o) => {
-  const name = String(o.filename || "YText notes.pdf").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 150);
+  let name = String(o.filename || "YText notes.pdf").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").slice(0, 150);
+  if (!/\.pdf$/i.test(name)) name += ".pdf"; // only PDFs: never a file Windows would run
   const dir = path.join(app.getPath("downloads"), "YText");
   fs.mkdirSync(dir, { recursive: true });
   const dot = name.lastIndexOf(".");
@@ -74,16 +91,17 @@ ipcMain.handle("save-file", async (_e, o) => {
   let file = path.join(dir, name);
   for (let i = 1; fs.existsSync(file); i++) file = path.join(dir, `${stem} (${i})${ext}`);
   fs.writeFileSync(file, Buffer.from(String(o.base64 || ""), "base64"));
+  saved.add(file);
   return { path: file, name: path.basename(file), folder: dir };
 });
-ipcMain.handle("open-file", (_e, p) => shell.openPath(String(p)));
-ipcMain.handle("show-file", (_e, p) => shell.showItemInFolder(String(p)));
+ipcMain.handle("open-file", (_e, p) => (saved.has(String(p)) ? shell.openPath(String(p)) : "Not a YText file."));
+ipcMain.handle("show-file", (_e, p) => { if (saved.has(String(p))) shell.showItemInFolder(String(p)); });
 
 app.whenReady().then(() => {
   protocol.handle("app", (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "") || "index.html";
     const file = path.normalize(path.join(WWW, rel));
-    if (!file.startsWith(WWW)) return new Response("Not found", { status: 404 });
+    if (!file.startsWith(WWW + path.sep)) return new Response("Not found", { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
   Menu.setApplicationMenu(null);

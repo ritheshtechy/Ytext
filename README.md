@@ -210,3 +210,13 @@ npx electron-builder --win portable zip --x64
 ```
 
 The output is in `desktop/dist/`: `YText-Portable-*.exe` (one file, no install) and a zip. The build is not code-signed, so Windows SmartScreen asks "More info → Run anyway" the first time.
+
+## Security (running YText on the internet)
+
+- Secrets (Gemini key, database URL, owner key) live only in Render's environment settings, never in this repository.
+- Personal codes: each connection may try at most 20 different wrong codes an hour (`YTEXT_BAD_CODES_PER_HOUR`), then waits; the owner page allows 10 wrong keys an hour. A deleted code that an old app keeps sending counts once.
+- Sign-up: 3 new codes an hour per connection and 10 an hour for the whole site (`YTEXT_SIGNUPS_PER_HOUR_ALL`), so a script can't take every seat.
+- The visitor's address comes from Cloudflare's `CF-Connecting-IP` (Render is behind Cloudflare), which visitors can't fake.
+- Every page has browser safety headers (no framing, only YText's own scripts, HTTPS only) and the API docs pages are off.
+- The Windows app connects only to YouTube and the YText server, saves only `.pdf` files, and opens only the PDFs it saved.
+- Use a long owner key (`YTEXT_ADMIN_KEY`, 20+ characters) and never share it.
