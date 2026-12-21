@@ -684,15 +684,19 @@ async function embeddedFonts(){  // the fonts, inlined, so a page drawn as an im
   return fontCss=parts.join('');
 }
 // Draw one laid-out page exactly as the browser shows it (correct Hindi, highlights in place).
-async function drawPage(pg,fonts){
-  const W=793,H=1122,S=2;
+async function drawPage(pg,fonts,canvas,scale,qual){
+  const W=793,H=1122,cw=Math.round(W*scale),ch=Math.round(H*scale);
   const xhtml=new XMLSerializer().serializeToString(pg);
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml"><style>${fonts}${PAGE_CSS}</style>${xhtml}</div></foreignObject></svg>`;
   const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
-  await img.decode();await new Promise(r=>requestAnimationFrame(()=>r()));
-  const c=document.createElement('canvas');c.width=W*S;c.height=H*S;const g=c.getContext('2d');
-  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
-  return c.toDataURL('image/jpeg',.9);
+  try{
+    await img.decode();
+    if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch}
+    const g=canvas.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.drawImage(img,0,0,cw,ch);
+  }finally{img.src=''}
+  await new Promise(r=>setTimeout(r,0));
+  return canvas.toDataURL('image/jpeg',qual);
 }
 async function pdf(){
   if(!window.jspdf){status('The PDF maker is still loading. Try again in a moment.',null,true);return}
@@ -700,26 +704,32 @@ async function pdf(){
   busyOn(true);status('Making your PDF… 0%',0);
   const stage=el('div');stage.id='pdfStage';stage.style.cssText='position:fixed;left:-20000px;top:0;width:793px';
   const st=el('style');st.textContent=PAGE_CSS;stage.append(st);document.body.append(stage);
+  const canvas=document.createElement('canvas');
   try{
     const fonts=await embeddedFonts();
     if(document.fonts&&document.fonts.ready)await document.fonts.ready;
     const pages=layoutPages(pdfBlocks(),stage),n=pages.length;
-    const out=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+    stage.remove();
+    const scale=n>100?1.35:n>35?1.5:2,qual=n>100?.78:n>35?.82:.88;
+    let out=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
     for(let i=0;i<n;i++){
       status(`Making your PDF… ${Math.round(100*i/n)}% (page ${i+1} of ${n})`,i/n);
-      const jpg=await drawPage(pages[i],fonts);
+      const jpg=await drawPage(pages[i],fonts,canvas,scale,qual);
+      pages[i]=null;
       if(i)out.addPage();
       out.addImage(jpg,'JPEG',0,0,210,297,undefined,'FAST');
     }
+    canvas.width=canvas.height=0;
     out.setProperties({title:doc.title,creator:'YText'});
     const blob=out.output('blob');
+    out=null;
     const name=(doc.title.replace(/[\\/:*?"<>|]+/g,'').trim().slice(0,80)||'YText notes')+(lang==='orig'?'':' - '+lang)+'.pdf';
     if(mode==='app'){await saveInApp(blob,name);return}
     if(mode!=='server'&&!downloads){status('Downloading isn\'t available in this view. Open YText in the full app or in claude.ai to save the PDF.',null,true);return}
     if(mode==='server'){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);status(`PDF downloaded (${n} page${n>1?'s':''}).`,null)}
     else{try{await downloads.save({filename:name,data:blob});status('PDF saved.',null)}catch(e){status(e.code==='declined'?'Download cancelled.':'Couldn\'t save the PDF here ('+(e.code||e.message)+').',null,e.code!=='declined')}}
   }catch(e){status('Couldn\'t make the PDF: '+(e.message||e),null,true)}
-  finally{stage.remove();busyOn(false)}
+  finally{canvas.width=canvas.height=0;stage.remove();busyOn(false)}
 }
 
 // ---------------------------------------------------------------- wiring
@@ -835,20 +845,38 @@ $('setClose').onclick=()=>{$('settings').hidden=true;stopUsage()};
 $('setSave').onclick=()=>{let v=$('srv').value.trim().replace(/\/+$/,'');if(v&&!/^https?:\/\//.test(v))v='https://'+v;
   if(v&&!/^https:\/\//.test(v)&&!/^http:\/\/(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost)/.test(v)){$('setMsg').textContent='Use an https:// address (or a home-network address).';return}
   store.set('ytext:server',v);const c=$('acode').value.trim();if(c)store.set('ytext:code',c);else store.del('ytext:code');$('setMsg').textContent='Saved.';setTimeout(()=>{$('settings').hidden=true},700)};
+const blobToB64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(b)});
 async function saveInApp(blob,name){
   const {Filesystem,Share,Downloads}=P();
-  const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
-  if(window.ytextDesktop){  // Windows app: straight into Downloads\YText
-    try{const r=await ytextDesktop.saveFile(name,b64);
+  if(window.ytextDesktop){  // Windows app: straight into Downloads\YText without base64 bloat
+    try{const r=await ytextDesktop.saveFile(name,new Uint8Array(await blob.arrayBuffer()));
       status(`PDF saved in ${r.folder}: ${r.name}`,null,false,[{label:'Open',primary:true,fn:()=>ytextDesktop.openFile(r.path)},{label:'Show in folder',fn:()=>ytextDesktop.showFile(r.path)}])}
     catch(e){status('Couldn\'t save the PDF: '+(e.message||e),null,true)}
     return}
   const share=async()=>{  // send it somewhere (WhatsApp, Drive…) through Android's share menu
-    try{const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:b64,directory:'CACHE'});await Share.share({title:name,files:[f.uri],dialogTitle:'Send your PDF'})}
+    try{const f=await Filesystem.writeFile({path:name.replace(/[^\w .()-]+/g,'_'),data:await blobToB64(blob),directory:'CACHE'});await Share.share({title:name,files:[f.uri],dialogTitle:'Send your PDF'})}
     catch(e){if(!/cancel/i.test(e.message||''))status('Couldn\'t open the share menu: '+(e.message||e),null,true)}};
   if(!Downloads){await share();return}  // an older app build without the Downloads part
+  const CHUNK=768*1024;
+  const saveDownloads=async()=>{
+    if(typeof Downloads.begin==='function'){
+      let id=null;
+      try{
+        ({id}=await Downloads.begin({filename:name,mime:'application/pdf'}));
+        for(let off=0;off<blob.size;off+=CHUNK){
+          status(`Saving PDF… ${Math.round(100*off/blob.size)}%`,off/blob.size);
+          await Downloads.chunk({id,data:await blobToB64(blob.slice(off,off+CHUNK))});
+        }
+        return await Downloads.finish({id});
+      }catch(e){
+        if(id)await Downloads.abort({id}).catch(()=>{});
+        if(!/unimplemented|not implemented/i.test(e&&e.message||''))throw e;
+      }
+    }
+    return Downloads.save({filename:name,data:await blobToB64(blob),mime:'application/pdf'});
+  };
   try{
-    const r=await Downloads.save({filename:name,data:b64,mime:'application/pdf'});
+    const r=await saveDownloads();
     const open=async()=>{try{await Downloads.open({uri:r.uri,mime:'application/pdf'})}catch(e){status(e.message||String(e),null,true)}};
     status(`PDF saved in your phone's ${r.folder} folder: ${r.name}`,null,false,[{label:'Open',fn:open,primary:true},{label:'Share',fn:share}]);
   }catch(e){status((e.message||String(e))+' You can still send it:',null,true,[{label:'Share',fn:share}])}

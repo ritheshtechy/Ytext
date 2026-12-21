@@ -20,9 +20,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Saves a file (the PDF) into the phone's Downloads folder, in a "YText" folder, and can open it.
@@ -34,6 +37,24 @@ import java.io.OutputStream;
 )
 public class DownloadsPlugin extends Plugin {
     private static final String FOLDER = "YText";
+    private final ConcurrentHashMap<String, PendingSave> pending = new ConcurrentHashMap<>();
+
+    private static final class PendingSave {
+        final OutputStream out;
+        final Uri uri;
+        final File file;
+        final String name;
+        final String mime;
+        boolean closed;
+
+        PendingSave(OutputStream out, Uri uri, File file, String name, String mime) {
+            this.out = out;
+            this.uri = uri;
+            this.file = file;
+            this.name = name;
+            this.mime = mime;
+        }
+    }
 
     @PluginMethod
     public void save(PluginCall call) {
@@ -57,8 +78,166 @@ public class DownloadsPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void begin(PluginCall call) {
+        if (call.getString("filename") == null) {
+            call.reject("filename is required");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && getPermissionState("storage") != PermissionState.GRANTED) {
+            requestPermissionForAlias("storage", call, "beginGranted");
+            return;
+        }
+        startSave(call);
+    }
+
+    @PermissionCallback
+    private void beginGranted(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) {
+            startSave(call);
+        } else {
+            call.reject("YText needs storage permission to save files to Downloads.", "denied");
+        }
+    }
+
+    private PendingSave openSave(String rawName, String mime) throws Exception {
+        String name = rawName.replaceAll("[\\\\/:*?\"<>|]+", "_");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = getContext().getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("Android didn't create the file.");
+            OutputStream raw = resolver.openOutputStream(uri);
+            if (raw == null) {
+                resolver.delete(uri, null, null);
+                throw new Exception("Android didn't open the file.");
+            }
+            return new PendingSave(new BufferedOutputStream(raw, 65536), uri, null, name, mime);
+        }
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
+        if (!dir.exists() && !dir.mkdirs()) throw new Exception("Couldn't create the Downloads/YText folder.");
+        File file = unique(dir, name);
+        return new PendingSave(new BufferedOutputStream(new FileOutputStream(file), 65536), null, file, file.getName(), mime);
+    }
+
+    private JSObject finalizeSave(PendingSave s) throws Exception {
+        synchronized (s) {
+            if (!s.closed) {
+                s.out.flush();
+                s.out.close();
+                s.closed = true;
+            }
+        }
+        Uri uri = s.uri;
+        String shown = s.name;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = getContext().getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, values, null, null);
+            shown = queryName(resolver, uri, s.name);
+        } else {
+            MediaScannerConnection.scanFile(getContext(), new String[] { s.file.getAbsolutePath() }, new String[] { s.mime }, null);
+            uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", s.file);
+        }
+        JSObject ret = new JSObject();
+        ret.put("uri", uri.toString());
+        ret.put("name", shown);
+        ret.put("folder", "Download/" + FOLDER);
+        return ret;
+    }
+
+    private void cleanupSave(PendingSave s) {
+        synchronized (s) {
+            if (!s.closed) {
+                try { s.out.close(); } catch (Exception ignored) {}
+                s.closed = true;
+            }
+        }
+        try {
+            if (s.uri != null) getContext().getContentResolver().delete(s.uri, null, null);
+            if (s.file != null && s.file.exists()) s.file.delete();
+        } catch (Exception ignored) {}
+    }
+
+    private void startSave(PluginCall call) {
+        try {
+            PendingSave s = openSave(call.getString("filename"), call.getString("mime", "application/pdf"));
+            String id = UUID.randomUUID().toString();
+            pending.put(id, s);
+            JSObject ret = new JSObject();
+            ret.put("id", id);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Couldn't save to Downloads: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void chunk(PluginCall call) {
+        String id = call.getString("id");
+        String data = call.getString("data");
+        PendingSave s = id == null ? null : pending.get(id);
+        if (s == null || data == null) {
+            call.reject("Invalid save session.");
+            return;
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.decode(data, Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            call.reject("The file data is damaged.");
+            return;
+        }
+        try {
+            synchronized (s) {
+                if (s.closed) throw new Exception("Save already closed.");
+                s.out.write(bytes);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            pending.remove(id);
+            cleanupSave(s);
+            call.reject("Couldn't save to Downloads: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void finish(PluginCall call) {
+        String id = call.getString("id");
+        PendingSave s = id == null ? null : pending.remove(id);
+        if (s == null) {
+            call.reject("Invalid save session.");
+            return;
+        }
+        try {
+            call.resolve(finalizeSave(s));
+        } catch (Exception e) {
+            cleanupSave(s);
+            call.reject("Couldn't save to Downloads: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void abort(PluginCall call) {
+        String id = call.getString("id");
+        PendingSave s = id == null ? null : pending.remove(id);
+        if (s != null) cleanupSave(s);
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        for (PendingSave s : pending.values()) cleanupSave(s);
+        pending.clear();
+        super.handleOnDestroy();
+    }
+
     private void write(PluginCall call) {
-        String name = call.getString("filename").replaceAll("[\\\\/:*?\"<>|]+", "_");
         String mime = call.getString("mime", "application/pdf");
         byte[] bytes;
         try {
@@ -67,43 +246,13 @@ public class DownloadsPlugin extends Plugin {
             call.reject("The file data is damaged.");
             return;
         }
+        PendingSave s = null;
         try {
-            Uri uri;
-            String shown;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentResolver resolver = getContext().getContentResolver();
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
-                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (uri == null) throw new Exception("Android didn't create the file.");
-                try (OutputStream out = resolver.openOutputStream(uri)) {
-                    if (out == null) throw new Exception("Android didn't open the file.");
-                    out.write(bytes);
-                }
-                values.clear();
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                resolver.update(uri, values, null, null);
-                shown = queryName(resolver, uri, name); // Android adds " (1)" when the name is taken
-            } else {
-                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
-                if (!dir.exists() && !dir.mkdirs()) throw new Exception("Couldn't create the Downloads/YText folder.");
-                File file = unique(dir, name);
-                try (FileOutputStream out = new FileOutputStream(file)) {
-                    out.write(bytes);
-                }
-                MediaScannerConnection.scanFile(getContext(), new String[] { file.getAbsolutePath() }, new String[] { mime }, null);
-                uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
-                shown = file.getName();
-            }
-            JSObject ret = new JSObject();
-            ret.put("uri", uri.toString());
-            ret.put("name", shown);
-            ret.put("folder", "Download/" + FOLDER);
-            call.resolve(ret);
+            s = openSave(call.getString("filename"), mime);
+            s.out.write(bytes);
+            call.resolve(finalizeSave(s));
         } catch (Exception e) {
+            if (s != null) cleanupSave(s);
             call.reject("Couldn't save to Downloads: " + e.getMessage());
         }
     }

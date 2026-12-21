@@ -90,7 +90,8 @@ ipcMain.handle("save-file", async (_e, o) => {
   const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : "";
   let file = path.join(dir, name);
   for (let i = 1; fs.existsSync(file); i++) file = path.join(dir, `${stem} (${i})${ext}`);
-  fs.writeFileSync(file, Buffer.from(String(o.base64 || ""), "base64"));
+  const buf = o && o.bytes != null ? Buffer.from(o.bytes) : Buffer.from(String((o && o.base64) || ""), "base64");
+  fs.writeFileSync(file, buf);
   saved.add(file);
   return { path: file, name: path.basename(file), folder: dir };
 });

@@ -137,16 +137,17 @@ class Store:
         return {"code": rows[0][0], "name": rows[0][1], "active": bool(rows[0][2])} if rows else None
 
     def add_user(self, name: str) -> dict:
-        taken = {u["code"] for u in self.users()}
-        if len(taken) >= 900000:
-            raise ValueError("no codes left")
-        while True:
-            code = f"{secrets.randbelow(900000) + 100000}"
-            if code not in taken:
-                break
-        self.q("INSERT INTO ytext_users (code, name, active, created, last_seen) VALUES (?, ?, 1, ?, ?)",
-               (code, name, time.time(), time.time()))
-        return {"code": code, "name": name, "active": True}
+        with self.lock:
+            taken = {u["code"] for u in self.users()}
+            if len(taken) >= 900000:
+                raise ValueError("no codes left")
+            while True:
+                code = f"{secrets.randbelow(900000) + 100000}"
+                if code not in taken:
+                    break
+            self.q("INSERT INTO ytext_users (code, name, active, created, last_seen) VALUES (?, ?, 1, ?, ?)",
+                   (code, name, time.time(), time.time()))
+            return {"code": code, "name": name, "active": True}
 
     def set_user(self, code: str, active: Optional[bool] = None, name: Optional[str] = None) -> None:
         if active is not None:

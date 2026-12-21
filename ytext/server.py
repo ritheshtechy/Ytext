@@ -196,6 +196,7 @@ def guard(request: Request) -> None:
 
 
 _cache: OrderedDict = OrderedDict()
+_state_lock = threading.RLock()
 
 # ------------------------------------------------------------------ personal codes and fair-use batches (quota.py)
 ADMIN_KEY = os.environ.get("YTEXT_ADMIN_KEY", "")
@@ -207,9 +208,10 @@ _quota: Optional[Quota] = None
 
 def quota() -> Quota:
     global _quota
-    if _quota is None:
-        _quota = Quota(Store())
-    return _quota
+    with _state_lock:
+        if _quota is None:
+            _quota = Quota(Store())
+        return _quota
 
 
 def codes_required() -> bool:
@@ -404,17 +406,21 @@ def gemini_models() -> list[str]:
     global _gemini_models
     if os.environ.get("YTEXT_GEMINI_MODEL"):
         return [os.environ["YTEXT_GEMINI_MODEL"]]
-    if _gemini_models is None:
-        wanted = [m.strip() for m in os.environ.get("YTEXT_MODELS", "").split(",") if m.strip()] or QUALITY_MODELS
-        listed = {m["name"].split("/", 1)[-1] for m in _gemini("models?pageSize=200").get("models", [])
-                  if "generateContent" in m.get("supportedGenerationMethods", [])}
-        order = [m for m in wanted if m in listed]
-        if "gemini-3-flash" in order and "gemini-3-flash-preview" in order:
-            order.remove("gemini-3-flash-preview")  # the same model under two names
-        if not order:
-            raise HTTPException(502, "None of YText's quality models is available to this Gemini key.")
-        _gemini_models = order
-    return _gemini_models
+    with _state_lock:
+        if _gemini_models is not None:
+            return _gemini_models
+    wanted = [m.strip() for m in os.environ.get("YTEXT_MODELS", "").split(",") if m.strip()] or QUALITY_MODELS
+    listed = {m["name"].split("/", 1)[-1] for m in _gemini("models?pageSize=200").get("models", [])
+              if "generateContent" in m.get("supportedGenerationMethods", [])}
+    order = [m for m in wanted if m in listed]
+    if "gemini-3-flash" in order and "gemini-3-flash-preview" in order:
+        order.remove("gemini-3-flash-preview")  # the same model under two names
+    if not order:
+        raise HTTPException(502, "None of YText's quality models is available to this Gemini key.")
+    with _state_lock:
+        if _gemini_models is None:
+            _gemini_models = order
+        return _gemini_models
 
 
 def model_quality() -> dict:
@@ -490,11 +496,13 @@ class Usage:
     def report(self, names: list) -> dict:
         now = time.time()
         qual = model_quality()
+        with _state_lock:
+            cd = dict(_cooldown)
         with self.lock:
             rows = []
             for n in names:
                 r = dict(self._row(n))
-                until = _cooldown.get(n, 0)
+                until = cd.get(n, 0)
                 r["name"] = n
                 r["state"] = "ok" if until <= now else ("busy" if until - now <= 120 else "used_up")
                 r["available_again"] = until if until > now else None
@@ -517,18 +525,21 @@ def used_up_today() -> set:
     """Models whose free allowance is used up today. Saved in the database, so a server that wakes up from sleep
     doesn't try them all again (each try costs time)."""
     day = day_info()["day"]
-    if _out_today["day"] != day:
-        try:
-            rows = quota().store.q("SELECT k FROM ytext_meta WHERE k LIKE ?", (f"out:{day}:%",))
-            _out_today.update(day=day, models={r[0].split(":", 2)[2] for r in rows})
-        except Exception:
-            _out_today.update(day=day, models=set())
-    return _out_today["models"]
+    with _state_lock:
+        if _out_today["day"] != day:
+            try:
+                rows = quota().store.q("SELECT k FROM ytext_meta WHERE k LIKE ?", (f"out:{day}:%",))
+                _out_today.update(day=day, models={r[0].split(":", 2)[2] for r in rows})
+            except Exception:
+                _out_today.update(day=day, models=set())
+        return set(_out_today["models"])
 
 
 def mark_used_up(model: str) -> None:
     day = day_info()["day"]
-    used_up_today().add(model)
+    with _state_lock:
+        used_up_today()
+        _out_today["models"].add(model)
     try:
         quota().store.put(f"out:{day}:{model}", "1")
     except Exception:
@@ -555,16 +566,19 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
     deadline = now + TASK_SECONDS  # a stalled model must not keep the user waiting: give up and let the app retry
     rejected = 0
     out = used_up_today()
-    for model in out:  # saved from before a restart
-        _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
+    with _state_lock:
+        for model in out:  # saved from before a restart
+            _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
     daily_only, data = True, None
     models = gemini_models()
     q = model_quality()
     good_models = [m for m in models if not below_quality(m, q)]
     _last_model.name = None
     for model in good_models or models:  # if every model fell below 95%, still answer with the best of them
-        if _cooldown.get(model, 0) > now:
-            if _cooldown[model] < next_reset(now) - 60:
+        with _state_lock:
+            until = _cooldown.get(model, 0)
+        if until > now:
+            if until < next_reset(now) - 60:
                 daily_only = False  # only resting for a minute (busy, per-minute limit): not used up for the day
             continue
         if time.time() > deadline:
@@ -585,14 +599,16 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
             if accept is not None and not accept(text):
                 record_quality(model, False)
                 rejected += 1
-                _cooldown[model] = max(_cooldown.get(model, 0), time.time() + 30)  # let another model go first next time
+                with _state_lock:
+                    _cooldown[model] = max(_cooldown.get(model, 0), time.time() + 30)  # let another model go first next time
                 if rejected >= 3:
                     break
                 continue
             _last_model.name = model  # its quality is recorded once any repair is known
             return text
         except GeminiQuota as q:
-            _cooldown[model] = next_reset(now) if q.daily else now + 60
+            with _state_lock:
+                _cooldown[model] = next_reset(now) if q.daily else now + 60
             usage.limited(model, q.daily)
             if q.daily:
                 mark_used_up(model)
@@ -602,12 +618,15 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
                     pass
             daily_only = daily_only and q.daily
         except LookupError:
-            _cooldown[model] = now + 24 * 3600
+            with _state_lock:
+                _cooldown[model] = now + 24 * 3600
         except GeminiBusy:
-            _cooldown[model] = now + 20  # overloaded: give it a short rest and try the next model
+            with _state_lock:
+                _cooldown[model] = now + 20  # overloaded: give it a short rest and try the next model
             daily_only = False
         except ModelRefused:
-            _cooldown[model] = now + 600  # this model can't take it: use the others for a while
+            with _state_lock:
+                _cooldown[model] = now + 600  # this model can't take it: use the others for a while
             daily_only = False
     if rejected:
         raise WrongAnswer()
@@ -673,7 +692,8 @@ def repair_leftovers(req: "TaskReq", text: str, started: float) -> str:
         except Exception:
             pass
     for w in langcheck.leftover_words(text, req.text, to):  # still there: at least in the right alphabet
-        text = text.replace(w, langcheck.transliterate(w, to))
+        text = re.sub(rf"(?<![\w\u0900-\u0DFF]){re.escape(w)}(?![\w\u0900-\u0DFF])",
+                      langcheck.transliterate(w, to), text)
     return text
 
 
@@ -737,13 +757,15 @@ def signup(body: SignUp, request: Request):
     if not SIGNUP:
         raise HTTPException(403, "Sign-up is closed. Ask the owner of this YText for a code.")
     q = quota()
-    if q.store.active_count() >= MAX_USERS:
-        raise HTTPException(409, f"YText is full right now ({MAX_USERS} people). Ask the owner, or try again later.")
-    limiter.check("signup", visitor(request), SIGNUPS_PER_HOUR)
-    limiter.check("signup", "whole site", SIGNUPS_PER_HOUR_ALL)  # a script can't take every seat at once
-    name = " ".join(body.name.split())[:60] or f"User {q.store.active_count() + 1}"
-    u = q.store.add_user(name)
-    return {"code": u["code"], "name": u["name"]}
+    with q.lock:
+        active = q.store.active_count()
+        if active >= MAX_USERS:
+            raise HTTPException(409, f"YText is full right now ({MAX_USERS} people). Ask the owner, or try again later.")
+        limiter.check("signup", visitor(request), SIGNUPS_PER_HOUR)
+        limiter.check("signup", "whole site", SIGNUPS_PER_HOUR_ALL)  # a script can't take every seat at once
+        name = " ".join(body.name.split())[:60] or f"User {active + 1}"
+        u = q.store.add_user(name)
+        return {"code": u["code"], "name": u["name"]}
 
 
 @app.get("/api/me")
@@ -820,18 +842,20 @@ def transcript(req: TranscriptReq, request: Request):
             raise TranscriptError("Please choose a language name, like Hindi or French.")
     except TranscriptError as e:
         raise HTTPException(400, str(e))
-    if key in _cache:
-        _cache.move_to_end(key)
-        return _cache[key]
+    with _state_lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
     limiter.check("transcript", visitor(request), TRANSCRIPTS_PER_HOUR)
     try:
         res = get_transcript(req.url, req.language, cookies=os.environ.get("YTEXT_COOKIES"),
                              translate_to=(req.translate_to or "").strip() or None)
     except TranscriptError as e:
         raise HTTPException(400, str(e))
-    _cache[key] = res
-    while len(_cache) > 300:
-        _cache.popitem(last=False)
+    with _state_lock:
+        _cache[key] = res
+        while len(_cache) > 300:
+            _cache.popitem(last=False)
     return res
 
 
