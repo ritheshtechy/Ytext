@@ -19,7 +19,10 @@ jobs:
           java-version: 21
           cache: gradle
           cache-dependency-path: app/android/**/*.gradle*
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          SDKM=$(command -v sdkmanager || ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | tail -n 1)
+          yes | "$SDKM" --licenses > /dev/null || true
       - name: Build APK
         working-directory: app
         env:
