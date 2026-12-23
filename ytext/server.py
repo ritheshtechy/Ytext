@@ -211,6 +211,8 @@ def quota() -> Quota:
     with _state_lock:
         if _quota is None:
             _quota = Quota(Store())
+            # Google's learned daily limits count only for the models YText uses now (Flash, not old Flash-Lite)
+            _quota.uses_model = lambda m: m in (_gemini_models or QUALITY_MODELS)
         return _quota
 
 
@@ -392,10 +394,10 @@ def pick_gemini_model(models: list[dict]) -> str:
     return order[0]
 
 
-# Quality first: only Google's strongest free text models are used, best first (the free-tier limits in AI Studio:
-# Flash 20 a day each, Flash-Lite 500 a day each). Gemma, older and preview-only models are left out.
-QUALITY_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash", "gemini-3-flash-preview",
-                  "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+# Flash only, one model at a time: Gemini 3 Flash is used until Google says it is used up for the day, then
+# 3.6 Flash, then 3.8 Flash. A model that is only busy for a moment is waited for, not skipped. No Flash-Lite.
+# (Free plan: about 20 requests a day per Flash model. YTEXT_MODELS can set another list.)
+QUALITY_MODELS = ["gemini-3-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash"]
 MIN_QUALITY = 0.95     # a model whose answers pass YText's checks less often than this is set aside ...
 MIN_ANSWERS = 20       # ... once it has given this many answers in the last QUALITY_DAYS days
 QUALITY_DAYS = 7
@@ -509,7 +511,7 @@ class Usage:
                 answers, good = qual.get(n, (0, 0))
                 r["quality"] = round(100 * good / answers) if answers else None
                 r["quality_answers"] = answers
-                r["set_aside"] = below_quality(n, qual)
+                r["set_aside"] = False  # one model at a time, in order: quality is shown, never skipped
                 rows.append(r)
         return {"models": rows, "counting_since": self.started, "reset_at": next_reset(now), "now": now}
 
@@ -560,29 +562,30 @@ def _answer(data: dict) -> str:
 
 
 def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
-    """The best available model answers. With `accept`, an answer that fails the check (wrong language, far too
-    short) is thrown away and the next model tries, up to 3 answers."""
+    """One model at a time, in order: the first one not used up today answers. With `accept`, an answer that fails
+    the check (wrong language, far too short) is thrown away and the same model tries again, up to 3 answers."""
     now = time.time()
     deadline = now + TASK_SECONDS  # a stalled model must not keep the user waiting: give up and let the app retry
-    rejected = 0
     out = used_up_today()
     with _state_lock:
         for model in out:  # saved from before a restart
             _cooldown[model] = max(_cooldown.get(model, 0), next_reset(now))
-    daily_only, data = True, None
     models = gemini_models()
-    q = model_quality()
-    good_models = [m for m in models if not below_quality(m, q)]
     _last_model.name = None
-    for model in good_models or models:  # if every model fell below 95%, still answer with the best of them
+    rejected = empty = 0
+    refused = False
+    i = 0
+    while i < len(models):  # one model at a time: the next one only when this one is used up for today
+        model = models[i]
         with _state_lock:
             until = _cooldown.get(model, 0)
         if until > now:
-            if until < next_reset(now) - 60:
-                daily_only = False  # only resting for a minute (busy, per-minute limit): not used up for the day
-            continue
+            if until >= next_reset(now) - 60:
+                i += 1  # used up for today (or not offered): the next model takes over
+                continue
+            raise HTTPException(503, "busy")  # only resting a moment: the app waits for it quietly
         if time.time() > deadline:
-            break
+            raise HTTPException(503, "busy")
         try:
             data = _gemini(f"models/{model}:generateContent", {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -595,47 +598,45 @@ def ask_gemini(prompt: str, max_tokens: int = 32000, accept=None) -> str:
                 pass
             text = _answer(data)
             if not text.strip():
-                continue  # empty answer: next model
+                empty += 1
+                if empty >= 3:
+                    raise HTTPException(503, "busy")
+                continue  # ask the same model again
             if accept is not None and not accept(text):
                 record_quality(model, False)
                 rejected += 1
-                with _state_lock:
-                    _cooldown[model] = max(_cooldown.get(model, 0), time.time() + 30)  # let another model go first next time
                 if rejected >= 3:
-                    break
-                continue
+                    raise WrongAnswer()
+                continue  # ask the same model again
             _last_model.name = model  # its quality is recorded once any repair is known
             return text
         except GeminiQuota as q:
             with _state_lock:
                 _cooldown[model] = next_reset(now) if q.daily else now + 60
             usage.limited(model, q.daily)
-            if q.daily:
-                mark_used_up(model)
-                try:
-                    quota().store.model_limited(day_info()["day"], model)  # remember Google's real daily limit
-                except Exception:
-                    pass
-            daily_only = daily_only and q.daily
+            if not q.daily:
+                raise HTTPException(503, "busy")  # per-minute limit: wait for this model
+            mark_used_up(model)
+            try:
+                quota().store.model_limited(day_info()["day"], model)  # remember Google's real daily limit
+            except Exception:
+                pass
+            i += 1
         except LookupError:
             with _state_lock:
                 _cooldown[model] = now + 24 * 3600
+            i += 1
         except GeminiBusy:
             with _state_lock:
-                _cooldown[model] = now + 20  # overloaded: give it a short rest and try the next model
-            daily_only = False
+                _cooldown[model] = now + 20  # overloaded: wait for it, don't switch
+            raise HTTPException(503, "busy")
         except ModelRefused:
-            with _state_lock:
-                _cooldown[model] = now + 600  # this model can't take it: use the others for a while
-            daily_only = False
-    if rejected:
-        raise WrongAnswer()
-    if data is None:
-        if daily_only:
-            raise HTTPException(429, "Today's free AI allowance is used up. Your progress is saved: "
-                                     "try again tomorrow (it resets every day).")
+            refused = True  # this model can't take this one request: the next model answers it
+            i += 1
+    if refused:
         raise HTTPException(503, "busy")
-    raise HTTPException(503, "busy")  # only empty answers: try again shortly
+    raise HTTPException(429, "Today's free AI allowance is used up. Your progress is saved: "
+                             "try again tomorrow (it resets every day).")
 
 
 def ai_provider() -> str:

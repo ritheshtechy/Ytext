@@ -209,6 +209,7 @@ class Quota:
     def __init__(self, store: Store):
         self.store = store
         self.lock = threading.Lock()
+        self.uses_model = lambda model: True  # the server limits this to the models it uses
 
     def enabled(self) -> bool:
         return bool(self.store.q("SELECT 1 FROM ytext_users WHERE active = 1 LIMIT 1"))
@@ -217,7 +218,7 @@ class Quota:
         env = os.environ.get("YTEXT_DAILY_REQUESTS", "").strip()
         if env.isdigit() and int(env) > 0:
             return int(env), "set by you (YTEXT_DAILY_REQUESTS)"
-        learned = self.store.learned_limits()
+        learned = {m: n for m, n in self.store.learned_limits().items() if self.uses_model(m)}
         if learned:
             return sum(learned.values()), "learned from Google's limits: " + ", ".join(f"{m} {n}" for m, n in learned.items())
         return DEFAULT_DAILY, "cautious default until Google's limit is known"

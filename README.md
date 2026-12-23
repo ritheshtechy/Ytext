@@ -99,18 +99,18 @@ codes). The day's free AI allowance is shared fairly:
   split into **4 batches of 6 hours**.
 - **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`). If it isn't set, YText learns it when a
   model reaches its limit.
-- **Which AI answers: quality first.** Only Google's strongest free text models are used, best first: Gemini
-  **3.8 Flash, 3.6 Flash, 3 Flash** (20 a day each) and **3.5 Flash-Lite, 3.1 Flash-Lite** (500 a day each): 1,060 a
-  day in all, so `YTEXT_DAILY_REQUESTS` = 1000. Gemma, older and preview-only models are not used
-  (`YTEXT_MODELS` can set your own list). YText measures each model's **quality**: the share of its answers that were
-  right first time (correct language, complete, no repair needed) over 7 days. A model below **95%** (after 20 answers)
-  is set aside automatically. Every answer is also checked: a wrong-language or incomplete answer is never shown.
+- **Which AI answers: Flash only, one model at a time.** Gemini **3 Flash** answers every request until Google says
+  it is used up for the day, then **3.6 Flash**, then **3.8 Flash**. A model that is only busy for a moment is waited
+  for (the app shows its progress and retries quietly), never skipped, and a wrong-language answer is asked for again
+  from the same model. Flash-Lite and Gemma are not used (`YTEXT_MODELS` can set your own list). On the free plan each
+  Flash model gives about 20 requests a day, so `YTEXT_DAILY_REQUESTS` = 60. YText still measures each model's
+  **quality** (answers right first time over 7 days) and shows it in Settings.
 - Each user's **share per batch** = D ÷ 4 ÷ users who used YText in the last 7 days. What the group leaves unused **carries over** to the next batch,
   shared equally. Nobody gets more than **3×** the share in one batch. In the last batch, what's left is
   first-come (within that cap), since Google resets afterwards. The day never goes above D.
 - About **7 requests = 1 hour of lecture** in AI mode. Taking transcripts, YouTube translation, notes and PDFs use none.
-- With 15 users and `YTEXT_DAILY_REQUESTS` = 1000 (D = 900): 15 requests (≈ 2.1 hours of lecture) per person
-  per batch, ≈ 8.6 hours a day, more with carry-over and when fewer people use YText.
+- With 15 users and `YTEXT_DAILY_REQUESTS` = 60 (D = 54): about 1 request (≈ 8 minutes of lecture) per person per batch; the free Flash plan suits a few users. (Before, with Flash-Lite and `YTEXT_DAILY_REQUESTS` = 1000, D = 900: 15 requests (≈ 2.1 hours of lecture) per person
+  per batch.) Carry-over and fewer active users give each person more.
 
 **Set up (once):**
 1. **Free database** so codes and counts survive the free server's sleep: create a free Postgres database (for

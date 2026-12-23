@@ -13,7 +13,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false        # optional, paid: leave empty to use free Gemini
       - key: YTEXT_DAILY_REQUESTS
-        value: "1000"      # quality models' free requests per day: 3 Flash x 20 + 2 Flash-Lite x 500 = 1060
+        value: "60"        # free requests per day: 3 Flash models x 20 (Flash only, one at a time)
       - key: YTEXT_ADMIN_KEY
         sync: false        # your owner password for /admin.html, where you create the users' 6-digit codes
       - key: YTEXT_MAX_USERS

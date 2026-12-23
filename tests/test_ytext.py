@@ -243,21 +243,33 @@ def test_order_gemini_models():
         server.pick_gemini_model([m("text-embedding-004", False)])
 
 
-def test_falls_back_to_gemma_when_flash_is_used_up(fake_gemini, monkeypatch):
+def test_next_model_only_when_the_first_is_used_up(fake_gemini, monkeypatch):
     replies, sent = fake_gemini
-    monkeypatch.setattr(server, "_gemini_models", ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"])
-    replies["gemini-3.8-flash"] = [server.GeminiQuota(daily=True), _ok("flash quality")]
-    replies["gemini-3.5-flash-lite"] = [server.GeminiQuota(daily=False)]
-    replies["gemma-4-31b-it"] = [_ok("from gemma")]
+    monkeypatch.setattr(server, "_gemini_models", ["gemini-3-flash", "gemini-3.6-flash", "gemini-3.8-flash"])
     c = TestClient(server.app)
     body = {"task": "readable", "text": "um hello"}
-    assert c.post("/api/task", json=body).json()["text"] == "from gemma"
-    assert sent == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
-    # a model that refuses a request (400) is skipped, not an error
+    replies["gemini-3-flash"] = [_ok("one"), _ok("two"), server.GeminiQuota(daily=True)]
+    replies["gemini-3.6-flash"] = [_ok("three")]
+    assert [c.post("/api/task", json=body).json()["text"] for _ in range(3)] == ["one", "two", "three"]
+    assert sent == ["gemini-3-flash", "gemini-3-flash", "gemini-3-flash", "gemini-3.6-flash"]
+    # 3 Flash stays out for the day: 3.6 answers straight away, 3.8 is never asked
+    replies["gemini-3.6-flash"] = [_ok("four")]
+    assert c.post("/api/task", json=body).json()["text"] == "four" and sent[-1] == "gemini-3.6-flash"
+    # 3.6 used up too: 3.8 takes over; when all three are used up, the day's allowance is over
+    replies["gemini-3.6-flash"] = [server.GeminiQuota(daily=True)]
+    replies["gemini-3.8-flash"] = [_ok("five"), server.GeminiQuota(daily=True)]
+    assert c.post("/api/task", json=body).json()["text"] == "five"
+    r = c.post("/api/task", json=body)
+    assert r.status_code == 429 and "tomorrow" in r.json()["detail"]
+    assert "gemini-3-flash" not in sent[4:]  # a used-up model isn't asked again that day
+    # next day: all three are back; a model that refuses one request (400) hands just that request to the next model
     server._cooldown.clear()
-    replies["gemini-3.8-flash"] = [server.ModelRefused("bad setting")]
-    replies["gemini-3.5-flash-lite"] = [_ok("lite")]
-    assert c.post("/api/task", json=body).json()["text"] == "lite"
+    server._out_today["models"].clear()
+    replies["gemini-3-flash"] = [server.ModelRefused("too long")]
+    replies["gemini-3.6-flash"] = [_ok("six")]
+    assert c.post("/api/task", json=body).json()["text"] == "six"
+    replies["gemini-3-flash"] = [_ok("seven")]
+    assert c.post("/api/task", json=body).json()["text"] == "seven"  # and is used again for the next one
 
 
 def _ok(text, finish="STOP"):
@@ -346,9 +358,11 @@ def test_gemini_http(monkeypatch):
         with pytest.raises(server.HTTPException) as e:
             server.ask_gemini("bad key")
         assert e.value.status_code == 401
-        assert server.ask_gemini("overloaded") == "clean"  # Flash answered 503 "high demand": served by Flash-Lite
+        with pytest.raises(server.HTTPException) as e:  # 503 "high demand": wait for this model, don't switch
+            server.ask_gemini("overloaded")
+        assert e.value.status_code == 503 and "lite" not in seen["path"]
         server._cooldown.clear()
-        assert server.ask_gemini("quota") == "clean"  # Flash answered 429 per-day: served by Flash-Lite
+        assert server.ask_gemini("quota") == "clean"  # used up for the day (429 per-day): the next model takes over
         assert seen["path"].endswith("gemini-3.5-flash-lite:generateContent") and server._cooldown["gemini-3.8-flash"] > time.time() + 3600
     finally:
         srv.shutdown()
@@ -385,22 +399,23 @@ def test_usage_needs_access_code(monkeypatch):
     assert c.get("/api/usage", headers={"X-YText-Code": "study123"}).status_code == 200
 
 
-def test_gemini_overloaded_switches_model(fake_gemini):
+def test_gemini_overloaded_waits_for_the_same_model(fake_gemini):
     replies, sent = fake_gemini
     c = TestClient(server.app)
     body = {"task": "readable", "text": "um hello"}
-    # "high demand" (503) on the first model: the next model answers, no error reaches the app
+    # "high demand" (503): the app waits quietly ("busy") and the same model answers later; no other model is asked
     replies["gemini-3.0-flash"] = [server.GeminiBusy()]
-    replies["gemini-3.0-flash-lite"] = [_ok("from lite")]
-    assert c.post("/api/task", json=body).json()["text"] == "from lite"
-    assert server._cooldown["gemini-3.0-flash"] - time.time() < 30  # a short rest, not the whole day
-    # everything busy: 503 "busy", which the app answers by waiting and retrying quietly
-    server._cooldown.clear()
-    replies["gemini-3.0-flash"] = [server.GeminiBusy()]
-    replies["gemini-3.0-flash-lite"] = [server.GeminiBusy()]
     r = c.post("/api/task", json=body)
-    assert r.status_code == 503 and r.json()["detail"] == "busy"
-
+    assert r.status_code == 503 and r.json()["detail"] == "busy" and sent == ["gemini-3.0-flash"]
+    assert server._cooldown["gemini-3.0-flash"] - time.time() < 30  # a short rest, not the whole day
+    r = c.post("/api/task", json=body)  # still resting: busy again, Flash-Lite not used
+    assert r.status_code == 503 and sent == ["gemini-3.0-flash"]
+    server._cooldown.clear()
+    replies["gemini-3.0-flash"] = [_ok("after the rest")]
+    assert c.post("/api/task", json=body).json()["text"] == "after the rest"
+    # per-minute limit: also wait, don't switch
+    replies["gemini-3.0-flash"] = [server.GeminiQuota(daily=False)]
+    assert c.post("/api/task", json=body).status_code == 503 and "gemini-3.0-flash-lite" not in sent
 
 def test_used_up_models_are_remembered_across_restarts(fake_gemini, monkeypatch):
     replies, sent = fake_gemini

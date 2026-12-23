@@ -32,26 +32,23 @@ def test_notes_stay_in_the_videos_language_and_complete():
     assert L.check_notes("um hello", "Hello.")                                 # tiny parts: no length judgement
 
 
-def test_server_retries_another_model_when_the_language_is_wrong(fake_gemini):
+def test_server_asks_the_same_model_again_when_the_language_is_wrong(fake_gemini):
     replies, sent = fake_gemini
     ok = lambda t: {"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}]}
     c = TestClient(server.app)
     body = {"task": "translate_text", "to": "Tamil", "text": "## " + ML}
-    replies["gemini-3.0-flash"] = [ok("## " + EN)]          # wrong language: thrown away
-    replies["gemini-3.0-flash-lite"] = [ok("## " + TA)]
+    replies["gemini-3.0-flash"] = [ok("## " + EN), ok("## " + TA)]   # wrong language: thrown away, asked again
     assert c.post("/api/task", json=body).json()["text"] == "## " + TA
-    assert sent == ["gemini-3.0-flash", "gemini-3.0-flash-lite"]
-    # every model wrong: a clear message, never the wrong text
-    replies["gemini-3.0-flash"] = [ok(EN)]
-    replies["gemini-3.0-flash-lite"] = [ok(TE)]
+    assert sent == ["gemini-3.0-flash", "gemini-3.0-flash"]          # the next model isn't used
+    # wrong three times: never the wrong text; the app asks again quietly
+    replies["gemini-3.0-flash"] = [ok(EN), ok(TE), ok(EN)]
     r = c.post("/api/task", json=body)
-    assert r.status_code == 503 and r.json()["detail"] == "busy"   # never the wrong text; the app asks again quietly
-    server._cooldown.clear()
+    assert r.status_code == 503 and r.json()["detail"] == "busy"
     # AI-mode notes in English for a Malayalam video are rejected the same way
-    replies["gemini-3.0-flash"] = [ok("## Notes\n- " + EN * 3)]
-    replies["gemini-3.0-flash-lite"] = [ok("## കുറിപ്പ്\n- " + ML * 3)]
+    replies["gemini-3.0-flash"] = [ok("## Notes\n- " + EN * 3), ok("## കുറിപ്പ്\n- " + ML * 3)]
     r = c.post("/api/task", json={"task": "readable", "text": (ML + " ") * 3})
     assert r.status_code == 200 and "കേരളം" in r.json()["text"]
+    assert "gemini-3.0-flash-lite" not in sent
 
 
 def test_no_line_left_in_the_original_language():
