@@ -15,6 +15,8 @@ def fresh_quota(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_out_today", {"day": None, "models": set()})
     monkeypatch.setattr(server, "_cooldown", {})
     monkeypatch.setattr(server, "limiter", server.Limiter())  # wrong-code counts start at zero
+    monkeypatch.setattr(Q, "BATCHES", 4)  # the batch maths is tested with 4 batches; one 24-hour batch has its own test
+    monkeypatch.setattr(Q, "BATCH_SECONDS", 6 * 3600)
     monkeypatch.setattr(server, "SIGNUP", False)  # tests switch in-app sign-up on where they need it
     monkeypatch.delenv("YTEXT_DAILY_REQUESTS", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)

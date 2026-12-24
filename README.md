@@ -96,7 +96,7 @@ turning someone off on the owner page. `YTEXT_SIGNUP=off` switches in-app sign-u
 codes). The day's free AI allowance is shared fairly:
 
 - The day starts at Google's reset (midnight US Pacific: 1:30 PM India time in winter, 12:30 PM in summer) and is
-  split into **4 batches of 6 hours**.
+  is **one 24-hour batch** (`YTEXT_BATCHES` = 4 splits it into 4 batches of 6 hours).
 - **D** = 90% of Google's free requests per day (`YTEXT_DAILY_REQUESTS`). If it isn't set, YText learns it when a
   model reaches its limit.
 - **Which AI answers: Flash only, one model at a time.** Gemini **3 Flash** answers every request until Google says

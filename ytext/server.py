@@ -248,8 +248,9 @@ def admin(request: Request) -> None:
 
 
 def limit_detail(a: dict) -> dict:
-    return {"code": "batch_limit", "next_batch_at": a["next_batch_at"], "batch": a["batch"],
-            "message": "You've used your AI allowance for this batch. It refills when the next batch starts."}
+    when = "today" if a["batches"] == 1 else "this batch"
+    return {"code": "batch_limit", "next_batch_at": a["next_batch_at"], "batch": a["batch"], "batches": a["batches"],
+            "message": f"You've used your AI allowance for {when}. It refills when the next batch starts."}
 
 
 _client = None

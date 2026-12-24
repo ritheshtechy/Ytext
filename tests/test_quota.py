@@ -229,3 +229,27 @@ def test_usage_screen_shows_the_batch_plan_total(monkeypatch):
     monkeypatch.setenv("YTEXT_DAILY_REQUESTS", "1000")
     u = TestClient(server.app).get("/api/usage").json()
     assert u["site_cap"] == 900 and u["google_daily"] == 1000 and u["site_today"] == 0
+
+
+def test_one_24_hour_batch(tmp_path, monkeypatch):
+    """The default: one batch from Google's reset (1:30 PM India time in winter) to the next."""
+    monkeypatch.setattr(Q, "BATCHES", 1)
+    monkeypatch.setattr(Q, "BATCH_SECONDS", 24 * 3600)
+    for t in ("2026-01-15T00:00:00", "2026-01-15T09:00:00", "2026-01-15T23:59:00"):
+        d = Q.day_info(at(t))
+        assert d["batch"] == 0 and d["batch_start"] == d["day_start"] and d["batch_end"] == d["reset_at"], t
+    monkeypatch.setenv("YTEXT_DAILY_REQUESTS", "60")
+    q = Q.Quota(Q.Store(url="", path=str(tmp_path / "one.db")))
+    a, b = q.store.add_user("A")["code"], q.store.add_user("B")["code"]
+    now = at("2026-01-15T10:00:00")
+    q.store.touch(a, now); q.store.touch(b, now)
+    p = q.plan(now)
+    assert p["d"] == 54 and len(p["batches"]) == 1 and p["base"] == 27   # 54 a day shared by 2 active users
+    al = q.allowance(a, now)
+    assert al["batches"] == 1 and al["first_come"] and al["left"] == 54 and al["next_batch_at"] == p["reset_at"]
+    for _ in range(54):
+        q.reserve(a, now)                                  # cap 3 x 27 = 81: A may use the whole unused day
+    assert q.allowance(b, now)["left"] == 0                 # first come: the day's 54 are gone
+    with pytest.raises(Q.LimitReached) as e:
+        q.reserve(b, now)
+    assert server.limit_detail(e.value.info)["message"].startswith("You've used your AI allowance for today")

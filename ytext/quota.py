@@ -1,14 +1,15 @@
 """Fair use of the day's free AI allowance among a group of users with personal 6-digit codes.
 
-The day (Google's: from midnight US Pacific, 1:30 PM India time in winter) is split into 4 batches of 6 hours.
+The day (Google's: from midnight US Pacific, 1:30 PM India time in winter) is one 24-hour batch
+(YTEXT_BATCHES can split it into more, e.g. 4 batches of 6 hours).
 
   D      requests the whole group may use per day (YTEXT_DAILY_REQUESTS, else learned from Google's
          limits as they are reached, else a cautious default), with a 10% margin kept spare
   N      active users who used YText in the last 7 days (people who signed up and stopped don't shrink the shares)
-  base   D / 4 / N: each user's own share of a batch
+  base   D / batches / N: each user's own share of a batch
   carry  what the group left unused in the previous batch; it is shared equally in the next batch
   cap    nobody gets more than 3 x base in one batch
-  last   in the 4th batch, whatever is left in the pool is first-come (still within the cap), because
+  last   in the last batch (with one batch: all day), whatever is left in the pool is first-come (still within the cap), because
          Google's daily allowance resets after it and unused requests would be lost
 
 Carry-over only moves allowance between batches, so the day's total never goes above D.
@@ -27,8 +28,8 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-BATCHES = 4
-BATCH_SECONDS = 6 * 3600
+BATCHES = max(1, min(24, int(os.environ.get("YTEXT_BATCHES", "1") or 1)))  # one 24-hour batch by default
+BATCH_SECONDS = 24 * 3600 // BATCHES
 CAP = 3
 MARGIN = 0.9
 DEFAULT_DAILY = 400            # Google's daily total assumed until it's set or learned

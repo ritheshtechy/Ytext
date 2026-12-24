@@ -300,7 +300,7 @@ async function api(path,body){
   const j=await r.json().catch(()=>({}));
   if(r.status===401&&j.detail==='access_code'){askCode(!!code);throw new Error(code?'That access code is wrong.':'This YText needs an access code.')}
   if(r.status===401&&j.detail==='user_code'){store.del('ytext:user');showGate(uc?'Your code is no longer active. Enter a new one.':'');const err=new Error('Enter your 6-digit YText code to use AI mode.');err.status=401;throw err}
-  if(r.status===429&&j.detail&&j.detail.code==='batch_limit'){const err=new Error(`You've used your AI allowance for this batch. It refills at ${new Date(j.detail.next_batch_at*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} (in ${ago(j.detail.next_batch_at-Date.now()/1000)}).`);err.status=429;throw err}
+  if(r.status===429&&j.detail&&j.detail.code==='batch_limit'){const err=new Error(`You've used your AI allowance for ${j.detail.batches===1?'today':'this batch'}. It refills at ${new Date(j.detail.next_batch_at*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} (in ${ago(j.detail.next_batch_at-Date.now()/1000)}).`);err.status=429;throw err}
   if(!r.ok){const err=new Error(r.status===503&&j.detail==='busy'?'The AI is very busy right now. Your progress is saved: tap again in a few minutes.':(j.detail||('Server error '+r.status)));err.status=r.status;throw err}
   return j;
 }
@@ -796,7 +796,8 @@ async function loadMe(){
     const t=x=>new Date(x*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     box.append(`${j.name} · code ${j.code}`);
     const big=el('span','meb',`${j.left} request${j.left===1?'':'s'} left ≈ ${j.lecture_hours_left} hour${j.lecture_hours_left===1?'':'s'} of lecture`);box.append(big);
-    box.append(`Batch ${j.batch} of ${j.batches} (${t(j.batch_start)} – ${t(j.batch_end)}). You've used ${j.used}. `+
+    if(j.batches===1)box.append(`Today's allowance (${t(j.batch_start)} – ${t(j.reset_at)}). You've used ${j.used}. Unused allowance is open to everyone, first come, up to ${j.cap} per person. Refills at ${t(j.reset_at)} (in ${ago(j.reset_at-Date.now()/1000)}). About ${j.requests_per_lecture_hour} requests make one hour of lecture; reading, YouTube translation, notes and PDFs use none.`);
+    else box.append(`Batch ${j.batch} of ${j.batches} (${t(j.batch_start)} – ${t(j.batch_end)}). You've used ${j.used}. `+
       (j.first_come?`Last batch of the day: unused allowance is open to everyone, up to ${j.cap} per person. `:`Your share this batch: ${j.share}`+(j.carry_in?` (includes ${Math.floor(j.carry_in/j.users)} carried over from the last batch)`:'')+'. ')+
       `Next batch: ${t(j.next_batch_at)} (in ${ago(j.next_batch_at-Date.now()/1000)}). About ${j.requests_per_lecture_hour} requests make one hour of lecture; reading, YouTube translation, notes and PDFs use none.`);
   }catch(e){box.textContent='Couldn\'t load your allowance right now.'}
